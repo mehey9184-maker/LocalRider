@@ -274,3 +274,5 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .rider-map-user-marker { color: #fff; background: #2468a4; }
 .rider-map-destination-marker { color: var(--color-rider-action-ink); background: var(--color-rider-action); }
+
+.rider-home-photo { mask-image: linear-gradient(to right, transparent, black 30%); }

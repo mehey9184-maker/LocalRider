@@ -68,7 +68,6 @@ import {
   Check,
   Download,
   Trash2,
-  Database,
   SlidersHorizontal,
   ChevronDown,
   ChevronUp,
@@ -110,14 +109,13 @@ import { StatusBadge } from './components/StatusBadge';
 import { VoiceController } from './components/VoiceController';
 import { Dashboard } from './components/Dashboard';
 import { RiderStateStrip } from './components/RiderStateStrip';
+import { riderGpsView, RIDER_TILE_CACHE_NAME, RIDER_TILE_META_NAME, isCartoRasterTile } from './utils/riderMapPolicy';
 import { getRiderConsoleState, getRiderPrimaryView, canShowRiderHomeMap, getRiderActivePresentation } from './utils/riderConsolePolicy';
 import {
   safeJsonParse,
   isTodayLocal,
   useBatteryStatus,
   getMerchantHeartbeatStatus,
-  getRandomHost,
-  getTilesForCoordinate,
   formatOrderItem,
   normalizeOrderItems
 } from './lib/appUtils';
@@ -530,10 +528,11 @@ const RouteMiniMap = ({
         className={isHighContrastMode ? "brightness-[1.2] contrast-[1.1] saturate-[1.0]" : "brightness-[1.1] contrast-[0.95] saturate-[0.85]"}
         style={{ width: '100%', height: '100%' }}
         transformRequest={(url, resourceType) => {
-          if (resourceType === 'Tile' && url.includes('basemaps.cartocdn.com')) {
+          if (resourceType === 'Tile' && isCartoRasterTile(url)) {
             const forceOffline = localStorage.getItem('localeats_force_offline') === 'true';
             if (forceOffline) {
-              return { url: `${url}?force_offline=true` };
+              if (!navigator.serviceWorker?.controller) return {url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQUAARottAAAAABJRU5ErkJggg=='};
+              const tile=new URL(url);tile.searchParams.set('force_offline','true');return {url:tile.toString()};
             }
           }
           return { url };
@@ -1256,12 +1255,14 @@ const OrdersFeed = React.memo(({
   );
 });
 
-const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, profile, isHighContrastMode }: {
+const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, profile, isHighContrastMode, riderFix, gpsNow }: {
   orders: DeliveryOrder[], 
   onUpdateStatus: (id: string, status: DeliveryStatus, deliveryProof?: string) => Promise<boolean>;
   onShowTracking?: (id: string) => void;
   profile?: RiderProfile;
   isHighContrastMode?: boolean;
+  riderFix: LocalRiderPosition | null;
+  gpsNow: number;
 }) => {
   const [sheetOpen, setSheetOpen] = useState(false);
   const reduceMotion = useReducedMotion();
@@ -1384,8 +1385,9 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
   const handleStartNav = useCallback((e: React.MouseEvent, provider: 'google' | 'waze' = 'google') => {
     e.stopPropagation();
     
-    const originLat = profile?.current_latitude;
-    const originLng = profile?.current_longitude;
+    const originLat = riderFix?.latitude;
+    const originLng = riderFix?.longitude;
+    if (!riderGpsView(riderFix,Date.now()).usable) { toast.error('GPS not current', {description:'Wait for a fresh device location before navigating.'}); return; }
     
     if (!Number.isFinite(originLat) || !Number.isFinite(originLng)) {
       toast.error('Location Unavailable', { description: 'Missing rider coordinates.' });
@@ -1417,7 +1419,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
     
     // Open in new tab/native maps app
     window.open(url, '_blank', 'noreferrer');
-  }, [currentOrder, profile]);
+  }, [currentOrder, profile, riderFix]);
   if (!currentOrder) return null;
 
   return (
@@ -1435,8 +1437,8 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
       <AnimatePresence>{showSuccessOverlay&&<motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} role="status" className="absolute inset-0 z-[100] bg-black/95 flex flex-col gap-3 items-center justify-center text-center pointer-events-auto"><CheckCircle className="w-14 h-14 text-rider-positive" aria-hidden="true"/><h2 className="text-2xl font-bold text-white">Delivery confirmed</h2><p className="text-sm text-rider-secondary">Your handover was confirmed by the server.</p></motion.div>}</AnimatePresence>
       {/* One local navigation map; no automatic provider iframe. */}
       <div className="absolute inset-0 z-0 bg-rider-raised">
-        {profile?.current_latitude!=null&&profile?.current_longitude!=null?
-          <AppMapBackground isOnline={true} activeOrder={currentOrder} onMapClick={toggleSheet} onProgressUpdate={setRouteProgress} onETAUpdate={setActiveEta} onDistanceUpdate={setRouteDistance} riderProfileLat={profile.current_latitude} riderProfileLng={profile.current_longitude} hideNavigationHUD={sheetOpen} highContrast={isHighContrastMode}/>
+        {riderFix?
+          <AppMapBackground isOnline={true} activeOrder={currentOrder} onMapClick={toggleSheet} onProgressUpdate={setRouteProgress} onETAUpdate={setActiveEta} onDistanceUpdate={setRouteDistance} riderProfileLat={riderFix.latitude} riderProfileLng={riderFix.longitude} riderFix={riderFix} gpsNow={gpsNow} hideNavigationHUD={sheetOpen} highContrast={isHighContrastMode}/>
           :<div className="absolute inset-0 flex items-center justify-center text-rider-secondary text-sm">Device location unavailable</div>}
       </div>
 
@@ -1463,7 +1465,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
 
         {/* Need Help & Close Grouped Buttons */}
         <div className="absolute right-3 md:right-6 top-20 z-[70] pointer-events-auto flex flex-col items-center gap-2 md:gap-3.5 max-h-[40vh] overflow-y-auto no-scrollbar py-2">
-          <button type="button" onClick={(e)=>handleStartNav(e,localStorage.getItem('localeats_nav_pref')==='waze'?'waze':'google')} className="min-w-11 min-h-11 rounded-full bg-rider-action px-3 flex items-center justify-center gap-2 font-semibold text-sm text-rider-action-ink"><Navigation size={20} strokeWidth={1.9} aria-hidden="true"/>Navigate</button>
+          <button type="button" onClick={(e)=>handleStartNav(e,localStorage.getItem('localeats_nav_pref')==='waze'?'waze':'google')} disabled={!riderGpsView(riderFix,gpsNow).usable} className="disabled:opacity-50 min-w-11 min-h-11 rounded-full bg-rider-action px-3 flex items-center justify-center gap-2 font-semibold text-sm text-rider-action-ink"><Navigation size={20} strokeWidth={1.9} aria-hidden="true"/>Navigate</button>
           {sheetOpen && <>
           <div className="flex flex-col items-center group cursor-pointer" onClick={(e) => { e.stopPropagation(); setIsChatOpen(true); }}>
              <div className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-rider-action shadow-[0_0_15px_rgba(245,158,11,0.4)] flex items-center justify-center mb-0.5 md:mb-1 hover:brightness-110 active:scale-95 transition-all">
@@ -2441,7 +2443,9 @@ const SettingToggle = React.memo(({
 
 const ProfileView = React.memo(({ 
   profile, 
-  connections, 
+  connections,
+  workingArea,
+  onSaveWorkingArea,
   onUpdateVehicle, 
   onLogout, 
   onPair, 
@@ -2458,7 +2462,9 @@ const ProfileView = React.memo(({
   onShowLegal,
   onClearCache
 }: { 
-  profile: RiderProfile, 
+  profile: RiderProfile,
+  workingArea:string,
+  onSaveWorkingArea:(area:string)=>void,
   connections: ShopConnection[],
   onUpdateVehicle: (v: UserVehicle) => void,
   onLogout: () => void,
@@ -2476,115 +2482,30 @@ const ProfileView = React.memo(({
   onShowLegal?: () => void,
   onClearCache?: () => void
 }) => {
-  const [cachedTileCount, setCachedTileCount] = useState<number>(0);
-  const [cachedSizeStr, setCachedSizeStr] = useState<string>('0.0 MB');
-  const [syncingSector, setSyncingSector] = useState<string | null>(null);
-  const [syncProgress, setSyncProgress] = useState<number>(0);
-  const [syncTotal, setSyncTotal] = useState<number>(0);
-  const [forceOffline, setForceOffline] = useState(() => localStorage.getItem('localeats_force_offline') === 'true');
+  const [cachedTileCount,setCachedTileCount]=useState<number|null>(null);
+  const [areaDraft,setAreaDraft]=useState(workingArea);
+  const [forceOffline,setForceOffline]=useState(()=>localStorage.getItem('localeats_force_offline')==='true');
   const { level: batteryLevel, charging: batteryCharging } = useBatteryStatus();
-
-  const updateCacheMetrics = useCallback(async () => {
-    if (!('caches' in window)) return;
+  const updateCacheMetrics=useCallback(async()=>{
+    if(!('caches' in window))return;
     try {
-      const cache = await caches.open('localeats-map-tiles-v1');
-      const keys = await cache.keys();
-      setCachedTileCount(keys.length);
-      const sizeMB = (keys.length * 28) / 1024;
-      setCachedSizeStr(sizeMB < 0.1 ? '0.0 MB' : `${sizeMB.toFixed(1)} MB`);
-    } catch (e) {
-      console.warn("Could not read cache metrics", e);
-    }
-  }, []);
-
-  useEffect(() => {
-    const handle = setTimeout(() => {
-      updateCacheMetrics();
-    }, 20);
-    return () => clearTimeout(handle);
-  }, [updateCacheMetrics]);
-
-  const toggleForceOffline = () => {
-    setForceOffline(prev => {
-      const newVal = !prev;
-      localStorage.setItem('localeats_force_offline', newVal.toString());
-      if (newVal) {
-        toast.info("Offline Map Relay ACTIVE. Map tiles will lock to local browser cache.");
-      } else {
-        toast.success("Grid Uplink Active. Map tiles restoring hybrid live network load.");
-      }
-      return newVal;
-    });
+      const cache=await caches.open(RIDER_TILE_CACHE_NAME);
+      const keys=await cache.keys();setCachedTileCount(keys.length);
+    } catch {setCachedTileCount(null);}
+  },[]);
+  useEffect(()=>{const timer=setTimeout(()=>void updateCacheMetrics(),0);return()=>clearTimeout(timer);},[updateCacheMetrics]);
+  const toggleForceOffline=()=>{
+    const next=!forceOffline;setForceOffline(next);localStorage.setItem('localeats_force_offline',String(next));
+    window.dispatchEvent(new Event('storage'));
+    toast.info(next?'Cached map only. Coverage may be incomplete.':'Live map requests enabled.');
   };
-
-  const clearMapCache = async () => {
-    if (!('caches' in window)) return;
+  const clearMapCache=async()=>{
     try {
-      await caches.delete('localeats-map-tiles-v1');
-      toast.success("Offline Map Cache purged successfully");
-      updateCacheMetrics();
-    } catch {
-      toast.error("Process failed");
-    }
+      if(!('caches' in window))return;
+      await Promise.all([caches.delete(RIDER_TILE_CACHE_NAME),caches.delete(RIDER_TILE_META_NAME),caches.delete('localeats-map-tiles-v1')]);
+      setCachedTileCount(0);toast.success('Saved map tiles cleared');
+    } catch {toast.error('Could not clear map tiles');}
   };
-
-  const downloadSectorTiles = async (sectorName: string, lat: number, lng: number) => {
-    if (!('caches' in window)) {
-      toast.error("Offline tiles not supported on this device browser");
-      return;
-    }
-    
-    setSyncingSector(sectorName);
-    setSyncProgress(0);
-    
-    try {
-      const tileList = getTilesForCoordinate(lat, lng, 0.015);
-      setSyncTotal(tileList.length * 2);
-      
-      const cache = await caches.open('localeats-map-tiles-v1');
-      let loaded = 0;
-      let verified = 0;
-      
-      for (let i = 0; i < tileList.length; i++) {
-        const { z, x, y } = tileList[i];
-        
-        const host1 = getRandomHost();
-        const darkUrl = `https://${host1}.basemaps.cartocdn.com/dark_all/${z}/${x}/${y}@2x.png`;
-        
-        const host2 = getRandomHost();
-        const lightUrl = `https://${host2}.basemaps.cartocdn.com/light_all/${z}/${x}/${y}@2x.png`;
-        
-        try {
-          await cache.add(new Request(darkUrl));
-          verified++;
-        } catch (e) {
-          console.warn("Tile download skipped", darkUrl, e);
-        }
-        loaded++;
-        setSyncProgress(loaded);
-        
-        try {
-          await cache.add(new Request(lightUrl));
-          verified++;
-        } catch (e) {
-          console.warn("Tile download skipped", lightUrl, e);
-        }
-        loaded++;
-        setSyncProgress(loaded);
-        
-        await new Promise(resolve => setTimeout(resolve, 15));
-      }
-      
-      toast.info(`${sectorName}: ${verified} of ${loaded} map tiles saved.`, { description: verified === loaded ? "Map tiles saved on this device." : "Some tiles were unavailable. Offline coverage is incomplete." });
-      updateCacheMetrics();
-    } catch (err) {
-      console.warn(err);
-      toast.error("Connection error. Please check your internet.");
-    } finally {
-      setSyncingSector(null);
-    }
-  };
-
   const [licensePlate, setLicensePlate] = useState(() => localStorage.getItem(`localeats_plate_${profile.id}`) || '');
   const [vehicleDetails, setVehicleDetails] = useState(() => localStorage.getItem(`localeats_vehDetail_${profile.id}`) || '');
   const [showLicenseSaved, setShowLicenseSaved] = useState(false);
@@ -2594,7 +2515,6 @@ const ProfileView = React.memo(({
 
   const [activeTab, setActiveTab] = useState<'overview' | 'identity' | 'settings'>('overview');
 
-  const [customSectorInput, setCustomSectorInput] = useState('');
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
 
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -2981,6 +2901,23 @@ const ProfileView = React.memo(({
         </div>
       </section>
 
+      <section className="space-y-3" aria-label="Working area and offline maps">
+        <h3 className="text-sm font-semibold text-rider-content">Working area</h3>
+        <div className="bg-rider-surface border border-rider-outline rounded-2xl p-4 space-y-3">
+          <p className="text-sm text-rider-secondary">Choose where you usually work. This saves your preference on this device; it does not download maps yet.</p>
+          <label htmlFor="rider-working-area" className="block text-xs font-semibold text-rider-content">Area</label>
+          <input id="rider-working-area" maxLength={60} value={areaDraft} onChange={e=>setAreaDraft(e.target.value)} list="rider-work-area-options" placeholder="e.g. Ivory Park" className="min-h-11 w-full rounded-xl bg-rider-raised border border-rider-control-border px-3 text-sm text-rider-content"/>
+          <datalist id="rider-work-area-options"><option value="Ivory Park"/><option value="Tembisa"/><option value="Kaalfontein"/></datalist>
+          <button type="button" className="min-h-11 rounded-xl bg-rider-action text-rider-action-ink px-4 font-semibold text-sm" onClick={()=>{onSaveWorkingArea(areaDraft.trim());toast.success('Working area saved');}}>Save area</button>
+          <div className="border-t border-rider-outline pt-3 space-y-2">
+            <SettingToggle icon={MapPin} title="Cached map only" description="Use already viewed map tiles. Missing roads may be blank." isActive={forceOffline} onToggle={toggleForceOffline}/>
+            <p className="text-xs text-rider-secondary">{cachedTileCount===null?'Cache count unavailable':`${cachedTileCount} saved tile entries`} · not a guarantee of area coverage.</p>
+            <button type="button" onClick={()=>void clearMapCache()} className="min-h-11 text-sm font-semibold text-rider-negative inline-flex items-center gap-2"><Trash2 size={18} aria-hidden="true"/>Clear map tiles</button>
+            <p className="text-xs text-rider-secondary">Offline area packs and road directions need a licensed map source and verified routing service. Direct lines are not directions.</p>
+          </div>
+        </div>
+      </section>
+
       {/* Support & Privacy Section */}
       <section className="space-y-4">
         <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-rider-muted ml-1">Support & Privacy</h3>
@@ -3115,178 +3052,6 @@ const ProfileView = React.memo(({
                 </button>
               </div>
 
-            </div>
-          </section>
-
-          {/* Offline Roadmap Cache */}
-          <section className="space-y-4">
-            <h3 className="text-[10px] font-black uppercase tracking-[0.3em] text-zinc-650 ml-2">Offline Roadmap Cache</h3>
-            <div className="bg-rider-raised border border-rider-outline rounded-[2rem] p-5 relative overflow-hidden space-y-6">
-              <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">
-                <Radar className="w-16 h-16 text-emerald-500" />
-              </div>
-              
-              <div className="flex items-center justify-between relative z-10">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 bg-emerald-500/10 rounded-xl border border-emerald-500/20 text-rider-positive">
-                    <Database className="w-5 h-5" />
-                  </div>
-                  <div className="text-left">
-                    <p className="text-[12px] font-black uppercase tracking-[0.1em] text-white">Active Cache Eng: v2.1</p>
-                    <p className="text-[9px] font-black uppercase tracking-widest text-rider-action mt-0.5">
-                      {cachedTileCount > 0 ? `${cachedTileCount} tiles loaded (${cachedSizeStr})` : '0 tiles cached'}
-                    </p>
-                  </div>
-                </div>
-                {cachedTileCount > 0 && (
-                  <button 
-                    onClick={clearMapCache}
-                    className="p-2 bg-red-950/20 hover:bg-red-900/30 border border-red-500/20 hover:border-red-500/40 text-red-400 rounded-xl transition-all active:scale-95"
-                    title="Purge Map Cache"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-
-              {/* Strict Offline Simulator Switch */}
-              <div className="p-4 bg-black/40 border border-rider-outline rounded-2xl flex items-center justify-between gap-4">
-                <div className="flex flex-col text-left">
-                  <span className="text-[11px] font-bold text-white font-sans">Simulate Strict Offline Mode</span>
-                  <span className="text-[9px] text-rider-muted leading-relaxed font-sans mt-0.5">
-                    Forces map to bypass live web cells and render strictly using local cached coordinate layers
-                  </span>
-                </div>
-                <button 
-                  onClick={toggleForceOffline}
-                  className={cn(
-                    "w-12 h-6 rounded-full relative transition-colors shrink-0",
-                    forceOffline ? "bg-red-600" : "bg-rider-hover"
-                  )}
-                >
-                  <div className={cn(
-                    "w-5 h-5 bg-white rounded-full absolute top-0.5 transition-all shadow-md",
-                    forceOffline ? "left-6.5" : "left-0.5"
-                  )} />
-                </button>
-              </div>
-
-              {/* Deliver Sectors for Pre-Downloading */}
-              <div className="space-y-3">
-                <span className="text-[8.5px] font-black uppercase text-rider-muted tracking-widest block text-left">Pre-download Core Sectors</span>
-                
-                {/* Custom Map Area downloader */}
-                <div className="bg-black/30 border border-rider-outline p-4 rounded-2xl flex flex-col space-y-3 text-left">
-                  <span className="text-[11px] font-black uppercase text-zinc-200 tracking-wide">Custom Local Sector</span>
-                  <span className="text-[9px] text-rider-muted leading-snug">Download map tiles for your current specified city/town operating sector.</span>
-                  <div className="flex items-center gap-3 mt-1">
-                    <input 
-                      type="text" 
-                      placeholder="e.g. Midrand, Centurion..."
-                      value={customSectorInput}
-                      onChange={(e) => setCustomSectorInput(e.target.value)}
-                      className="flex-1 bg-rider-raised border border-rider-outline rounded-lg p-2.5 text-xs text-white placeholder:text-rider-muted focus:outline-none focus:border-rider-action transition-colors"
-                    />
-                    <button
-                      onClick={() => {
-                        if (customSectorInput.trim()) {
-                          if (profile.current_latitude == null || profile.current_longitude == null) {
-                            toast.error('Location unavailable', { description: 'Enable device location before caching a custom sector.' });
-                            return;
-                          }
-                          downloadSectorTiles(customSectorInput, profile.current_latitude, profile.current_longitude);
-                          setCustomSectorInput('');
-                        }
-                      }}
-                      disabled={syncingSector !== null || !customSectorInput.trim()}
-                      className={cn(
-                        "px-3 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center shrink-0 transition-all active:scale-95",
-                        syncingSector !== null || !customSectorInput.trim()
-                          ? "bg-rider-raised text-zinc-650 border border-rider-outline cursor-not-allowed"
-                          : "bg-rider-action text-black border border-rider-action hover:bg-amber-600"
-                      )}
-                    >
-                      <Download className="w-3.5 h-3.5 mr-1" /> Cache
-                    </button>
-                  </div>
-                </div>
-
-                {[
-                  { id: 'tembisa', name: 'Tembisa Hub Area', lat: -25.9964, lng: 28.2268, approx: 'Central Plaza & Retail Sector' },
-                  { id: 'kaalfontein', name: 'Kaalfontein Sector B', lat: -25.9850, lng: 28.2450, approx: 'North Route Gate & Residential' },
-                  { id: 'ivory', name: 'Ivory Park Sector C', lat: -25.9995, lng: 28.2580, approx: 'East Link & Security Checks' },
-                  { id: 'ivory-north', name: 'Ivory Park North', lat: -25.9750, lng: 28.2500, approx: 'North-East Commercial & Transit Zone' }
-                ].map((sector) => {
-                  const isSyncing = syncingSector === sector.name;
-                  return (
-                    <div 
-                      key={sector.id} 
-                      className="bg-black/30 border border-rider-outline p-4 rounded-2xl flex flex-col space-y-3 text-left relative overflow-hidden"
-                    >
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex flex-col">
-                          <span className="text-[11px] font-black uppercase text-zinc-200 tracking-wide">{sector.name}</span>
-                          <span className="text-[9px] text-rider-muted mt-0.5 leading-snug">{sector.approx}</span>
-                          <span className="text-[8px] font-mono text-rider-muted mt-1 uppercase">Coords: ${sector.lat.toFixed(4)}S / ${sector.lng.toFixed(4)}E</span>
-                        </div>
-                        <button
-                          onClick={() => downloadSectorTiles(sector.name, sector.lat, sector.lng)}
-                          disabled={syncingSector !== null}
-                          className={cn(
-                            "px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 select-none transition-all active:scale-95 shrink-0",
-                            isSyncing 
-                              ? "bg-rider-action/10 text-rider-action border border-rider-action/20"
-                              : syncingSector !== null
-                                ? "bg-rider-raised text-zinc-650 border border-rider-outline cursor-not-allowed"
-                                : "bg-rider-action text-black border border-rider-action hover:bg-amber-600"
-                          )}
-                        >
-                          {isSyncing ? (
-                            <>
-                              <Radar className="w-3.5 h-3.5 animate-spin" />
-                              <span>Caching</span>
-                            </>
-                          ) : (
-                            <>
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Sync Coords</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-
-                      {/* Progress Bar for downloading sector tiles */}
-                      <AnimatePresence>
-                        {isSyncing && (
-                          <motion.div 
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            className="space-y-1.5 overflow-hidden"
-                          >
-                            <div className="w-full bg-rider-hover rounded-full h-1.5 overflow-hidden">
-                              <motion.div 
-                                className="bg-rider-action h-1.5 rounded-full"
-                                style={{ width: `${(syncProgress / syncTotal) * 100}%` }}
-                                transition={{ duration: 0.1 }}
-                              />
-                            </div>
-                            <div className="flex justify-between items-center text-[8px] font-mono uppercase text-rider-action">
-                              <span>Downloading sector maps...</span>
-                              <span>{Math.round((syncProgress / syncTotal) * 100)}% ({syncProgress}/{syncTotal})</span>
-                            </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="pt-4 border-t border-rider-outline/50 flex justify-between items-center text-[8px] font-black uppercase tracking-wider text-rider-muted">
-                <span>Grid Integrity Checklist</span>
-                <span className="text-rider-positive">P2P Relay Ready</span>
-              </div>
             </div>
           </section>
 
@@ -3907,10 +3672,16 @@ export function App() {
   const readGate = useRef(createRiderReadGate());
   const currentSession = useCallback((uid: string, generation: number) => firebaseUidRef.current === uid && readGate.current.generation() === generation, []);
   const [profile, setProfile] = useState<RiderProfile | null>(null);
+  const [localGps,setLocalGps]=useState<LocalRiderPosition|null>(null);
+  const [workingAreaSelection,setWorkingAreaSelection]=useState<{profileId:string;area:string}|null>(null);
+  const workAreaProfileId=profile?.id;
+  const storedWorkingArea=useMemo(()=>workAreaProfileId?localStorage.getItem(`localeats_work_area_${workAreaProfileId}`)||'':'',[workAreaProfileId]);
+  const workingArea=workingAreaSelection?.profileId===profile?.id?workingAreaSelection?.area||'':storedWorkingArea;
   const [profileMissing, setProfileMissing] = useState(false);
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
   const [verificationRefreshing, setVerificationRefreshing] = useState(false);
   const profileRef = useRef<RiderProfile | null>(null);
+
   useEffect(() => {
     profileRef.current = profile;
   }, [profile]);
@@ -4494,7 +4265,7 @@ export function App() {
   useEffect(() => {
     if (!user || !('geolocation' in navigator)) return;
     const uid = user.id;
-    const generation = readGate.current.generation();
+    const currentRider=()=>firebaseUidRef.current===uid;
     let disposed = false;
     let denied = false;
     let watchId: number | null = null;
@@ -4504,30 +4275,32 @@ export function App() {
       if (watchId !== null) navigator.geolocation.clearWatch(watchId);
       watchId = null;
       lastLocalPosition.current = null;
-      if (currentSession(uid, generation)) {
+      if (currentRider()) {
+        setLocalGps(null);
         setProfile(prev => prev ? { ...prev, current_latitude: undefined, current_longitude: undefined } : prev);
       }
     };
     const update = () => {
-      if (disposed || !currentSession(uid, generation)) return;
-      if (!shouldWatchRider(Boolean(profile?.is_online && (availabilityConfirmed || activeOrders.length > 0)), profile?.verification_status, !document.hidden)) {
+      if (disposed || !currentRider()) return;
+      if (!shouldWatchRider(Boolean((profile?.is_online && availabilityConfirmed) || activeOrders.length > 0), profile?.verification_status, !document.hidden)) {
         clear();
         return;
       }
       if (watchId !== null || denied) return;
       const watch = ++watcherGeneration;
       watchId = navigator.geolocation.watchPosition(position => {
-        if (disposed || watch !== watcherGeneration || !currentSession(uid, generation) || document.hidden) return;
+        if (disposed || watch !== watcherGeneration || !currentRider() || document.hidden) return;
         const native = position as GeolocationPosition & { mocked?: boolean; is_mocked?: boolean };
         const point: LocalRiderPosition = {latitude: position.coords.latitude, longitude: position.coords.longitude,
-          accuracy: position.coords.accuracy, timestamp: position.timestamp, mocked: Boolean(native.mocked || native.is_mocked)};
+          accuracy: position.coords.accuracy, timestamp: position.timestamp, mocked: Boolean(native.mocked || native.is_mocked),heading:position.coords.heading,speed:position.coords.speed};
         isMockedRef.current = point.mocked;
         if (point.mocked) { clear(); denied = true; toast.error('Real location is required. Turn off mock location and reopen this screen.'); return; }
         if (!acceptLocalPosition(point, lastLocalPosition.current, Date.now(), isEcoMode)) return;
         lastLocalPosition.current = point;
+        setLocalGps(point);
         setProfile(prev => prev ? { ...prev, current_latitude: point.latitude, current_longitude: point.longitude } : prev);
       }, error => {
-        if (disposed || watch !== watcherGeneration || !currentSession(uid, generation)) return;
+        if (disposed || watch !== watcherGeneration || !currentRider()) return;
         if (error.code === 1) {
           denied = true; clear();
           toast.error('Location blocked. Enable location in browser settings, then reopen this screen.', { id: 'gps-error' });
@@ -4539,7 +4312,7 @@ export function App() {
     update();
     document.addEventListener('visibilitychange', update);
     return () => { disposed = true; watcherGeneration++; if (watchId !== null) navigator.geolocation.clearWatch(watchId); lastLocalPosition.current = null; document.removeEventListener('visibilitychange', update); };
-  }, [user, profile?.is_online, profile?.verification_status, isEcoMode, currentSession, availabilityConfirmed, activeOrders.length > 0]);
+  }, [user, profile?.is_online, profile?.verification_status, isEcoMode, availabilityConfirmed, activeOrders.length > 0]);
 
   const loadingRef = useRef(loading);
   useEffect(() => {
@@ -4573,6 +4346,8 @@ export function App() {
           setSelectedTrackingOrderId(null);
           setVerificationRefreshing(false);
           setProfile(null);
+          setLocalGps(null);
+          setWorkingAreaSelection(null);
           setOfferReadState('idle');
           setProfileMissing(false);
           setProfileLoadError(null);
@@ -4598,6 +4373,8 @@ export function App() {
         setSelectedTrackingOrderId(null);
         setUser(null);
         setProfile(null);
+        setLocalGps(null);
+        setWorkingAreaSelection(null);
         setOfferReadState('idle');
         setProfileMissing(false);
         setProfileLoadError(null);
@@ -4987,6 +4764,7 @@ export function App() {
 
   const consoleState = getRiderConsoleState({networkConnected:!isOffline,profileConfirmed:availabilityConfirmed,verification:profile.verification_status,isOnline:profile.is_online,updating:availabilityUpdating});
   const primaryView = getRiderPrimaryView(view);
+  const gpsView=riderGpsView(localGps,now);
   const activePresentation = getRiderActivePresentation(view, activeOrders.length);
   const statusTone = consoleState==='offline'||consoleState==='disconnected'?'red':consoleState==='online'?'green':'amber';
   const approvedConnectionCount = connections.filter(connection => connection.status === 'approved').length;
@@ -5237,7 +5015,7 @@ export function App() {
             {view === 'dash' && (
               <Dashboard profile={profile} todayEarnings={history.filter(o=>isTodayLocal(o.updated_at)).reduce((sum,o)=>sum+Number(o.delivery_fee||0),0)} totalDeliveries={profile.total_deliveries} history={history}
                 onToggleOnline={toggleOnline} setView={setView} connectionCount={approvedConnectionCount} availability={consoleState} refreshing={verificationRefreshing} onRefreshAvailability={()=>void refreshVerification()} activeCount={activeOrders.length} availableCount={visibleAvailableOrders.length} offerReadState={offerReadState}
-                map={canShowRiderHomeMap(consoleState,profile.current_latitude,profile.current_longitude) ? <AppMapBackground isOnline={true} isVisible={true} riderProfileLat={profile.current_latitude} riderProfileLng={profile.current_longitude} highContrast={isHighContrastMode}/> : null}/>
+                workingArea={workingArea} map={gpsView.usable && canShowRiderHomeMap(consoleState,localGps?.latitude,localGps?.longitude) ? <AppMapBackground isOnline={true} isVisible={true} riderProfileLat={localGps?.latitude} riderProfileLng={localGps?.longitude} riderFix={localGps} gpsNow={now} highContrast={isHighContrastMode}/> : null}/>
             )}
             {view === 'feed' && (
               <div className="space-y-6">
@@ -5254,8 +5032,8 @@ export function App() {
                   activeOrdersCount={activeOrders.length}
                   riderName={profile?.name}
                   vehicleType={profile?.vehicle_type}
-                  riderLat={profile?.current_latitude}
-                  riderLng={profile?.current_longitude}
+                  riderLat={gpsView.usable?localGps?.latitude:undefined}
+                  riderLng={gpsView.usable?localGps?.longitude:undefined}
                   isHighContrastMode={isHighContrastMode}
                   weather={weather}
                 />
@@ -5283,6 +5061,7 @@ export function App() {
                       setView('tracking');
                     }}
                     profile={profile || undefined}
+                    riderFix={localGps} gpsNow={now}
                     isHighContrastMode={isHighContrastMode}
                   />
                 </div>
@@ -5306,7 +5085,7 @@ export function App() {
             )}
             {view === 'log' && <HistoryView history={history} isHighContrastMode={isHighContrastMode} />}
             {view === 'tracking' && selectedTrackingOrderId && (
-              <OrderTrackingScreen key={`${user.id}:${selectedTrackingOrderId}`} riderLocation={profile.current_latitude != null && profile.current_longitude != null ? [profile.current_latitude, profile.current_longitude] : null}
+              <OrderTrackingScreen key={`${user.id}:${selectedTrackingOrderId}`} riderLocation={gpsView.usable&&localGps?[localGps.latitude,localGps.longitude]:null}
                 orderId={selectedTrackingOrderId} 
                 onBack={() => setView('move')} 
                 isHighContrastMode={isHighContrastMode}
@@ -5315,9 +5094,10 @@ export function App() {
             )}
             {view === 'hub' && (
               <>
-                <ProfileView 
+                <ProfileView key={profile.id}
                   profile={profile} 
                   connections={connections}
+                  workingArea={workingArea} onSaveWorkingArea={area=>{localStorage.setItem(`localeats_work_area_${profile.id}`,area);setWorkingAreaSelection({profileId:profile.id,area});}}
                   onUpdateVehicle={updateVehicle} 
                   onLogout={async () => {
                     try {

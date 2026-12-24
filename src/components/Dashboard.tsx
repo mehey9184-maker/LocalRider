@@ -8,6 +8,7 @@ import { cn } from '../lib/utils';
 import { canToggleRiderAvailability, getRiderVerificationView } from '../utils/riderVerification';
 import { getRiderConsoleState, RIDER_STATE_COPY, type RiderConsoleState } from '../utils/riderConsolePolicy';
 import { RiderStateStrip } from './RiderStateStrip';
+import courierPhoto from '../assets/rider-home-courier.webp';
 
 interface DashboardProps {
   profile:RiderProfile;
@@ -25,6 +26,7 @@ interface DashboardProps {
   setCashOnHand?:React.Dispatch<React.SetStateAction<number>>;
   availability?:RiderConsoleState;
   map?:React.ReactNode;
+  workingArea?:string;
   onRefreshAvailability?:()=>void;
   refreshing?:boolean;
   activeCount?:number;
@@ -33,7 +35,7 @@ interface DashboardProps {
 }
 
 export const Dashboard=React.memo(({profile,todayEarnings,totalDeliveries,history,onToggleOnline,setView,cashOnHand,
-  availability,map,onRefreshAvailability,refreshing=false,activeCount=0,availableCount=0,offerReadState='ready'}:DashboardProps)=>{
+  availability,map,workingArea,onRefreshAvailability,refreshing=false,activeCount=0,availableCount=0,offerReadState='ready'}:DashboardProps)=>{
   const state=availability??getRiderConsoleState({networkConnected:true,profileConfirmed:true,verification:profile.verification_status,isOnline:profile.is_online,updating:false});
   const [isStatsVisible,setIsStatsVisible]=useState(false);
   const blocked=state==='disconnected'||state==='checking'||state==='updating';
@@ -41,12 +43,21 @@ export const Dashboard=React.memo(({profile,todayEarnings,totalDeliveries,histor
   return <MotionConfig reducedMotion="user">
     <div className="w-full max-w-2xl mx-auto pt-4 pb-6 space-y-3" aria-label="Rider home">
       <div className="flex items-end justify-between gap-3 px-1">
-        <div className="min-w-0"><p className="text-xs font-medium text-rider-secondary">Your working area</p><h1 className="text-2xl font-bold tracking-tight text-white truncate">Home</h1></div>
+        <div className="min-w-0"><p className="text-xs font-medium text-rider-secondary truncate">{workingArea||'Your working area'}</p><h1 className="text-2xl font-bold tracking-tight text-white truncate">Home</h1></div>
         {profile.verification_status==='approved'&&<span className="shrink-0 inline-flex items-center gap-1.5 text-xs text-rider-secondary"><ShieldCheck size={15} className="text-rider-positive" aria-hidden="true"/>Verified</span>}
       </div>
       <section aria-label="Availability and map" data-tone={color} className="rider-status-frame rounded-3xl overflow-hidden border bg-rider-surface transition-colors duration-300">
-        <div className="relative h-[260px] sm:h-[330px] overflow-hidden bg-rider-raised" data-map-state={map&&state==='online'?'device-map':'placeholder'}>
-          {map&&state==='online'?map:<div className="absolute inset-0 flex flex-col justify-center items-center px-8 text-center overflow-hidden">
+        <div className={cn("relative overflow-hidden bg-rider-raised",state==='offline'?"h-[190px] sm:h-[220px]":"h-[260px] sm:h-[330px]")} data-map-state={map&&state==='online'?'device-map':'placeholder'}>
+          {map&&state==='online'?map:state==='offline'?<div className="absolute inset-0 isolate" data-home-photo>
+            <img src={courierPhoto} alt="" aria-hidden="true" decoding="async" className="rider-home-photo absolute inset-y-0 right-0 h-full w-[53%] sm:w-[50%] object-cover object-[50%_47%]"/>
+            <div className="absolute inset-0 bg-gradient-to-r from-rider-surface from-[40%] via-rider-surface/45 via-[56%] to-transparent"/>
+            <div className="relative h-full flex flex-col justify-center items-start pl-4 sm:pl-6 pr-[48%] gap-2">
+              <p className="text-xs font-semibold text-rider-warning">LOCAL FOOD DELIVERY</p>
+              <h2 className="text-xl sm:text-2xl font-bold tracking-tight leading-tight text-rider-content">Ready when you are.</h2>
+              <p className="text-xs sm:text-sm font-medium text-rider-secondary leading-5">Map paused. Go online when ready.</p>
+            </div>
+            <span className="absolute bottom-1.5 right-1.5 bg-black/70 px-1.5 py-1 rounded text-[10px] text-white">Illustrative photo</span>
+          </div>:<div className="absolute inset-0 flex flex-col justify-center items-center px-8 text-center overflow-hidden">
             <div aria-hidden="true" className="absolute inset-0 opacity-[0.08]" style={{backgroundImage:'linear-gradient(90deg, #a1a1aa 1px, transparent 1px), linear-gradient(#a1a1aa 1px, transparent 1px)',backgroundSize:'36px 36px',transform:'rotate(-12deg) scale(1.3)'}}/>
             <div data-tone={color} className="rider-state-strip relative mb-3 rounded-full p-3 border">{state==='disconnected'?<WifiOff size={26} strokeWidth={1.9} aria-hidden="true"/>:<MapPin size={26} strokeWidth={1.9} aria-hidden="true"/>}</div>
             <h2 className="relative font-semibold text-zinc-100 text-base">{state==='online'?'Location unavailable':'Map paused'}</h2>

@@ -22,6 +22,8 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  if(await refresh.isVisible()) await refresh.click();
  await page.locator('main [data-rider-state="offline"]').waitFor({timeout:10000});
  assert.equal(await page.locator('main [data-map-state="placeholder"]').count(),1);
+ const photo=page.locator('[data-home-photo] img');await photo.waitFor();
+ await page.waitForFunction(()=>document.querySelector('[data-home-photo] img')?.naturalWidth>0);
  await click('Request shop'); await click('Approve demo shop');
  await page.locator('header details summary').click();
  // The actual availability button confirms the state via the real adapter and in-memory server.
@@ -33,6 +35,9 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  assert.deepEqual(navIcons.map(i=>[Math.round(i.width),i.stroke,i.hidden,i.fill]),[[22,'1.9','true','none'],[22,'1.9','true','none'],[22,'1.9','true','none']]);
  assert.equal(await page.locator('main [data-rider-state="online"]').getAttribute('data-tone'),'green');
  assert.equal(await page.locator('main .rider-map-user-marker').count(),1);
+ assert.equal(await page.locator('main [data-demo-zoom]').getAttribute('data-demo-zoom'),'14.5');
+ assert.match(await page.locator('main [data-demo-gps]').innerText(),/GPS ±15 m/);
+ assert.equal(await page.locator('[data-home-photo]').count(),0);
  await page.waitForFunction(()=>{const el=document.querySelector('main [data-rider-state="online"]');return el&&getComputedStyle(el).backgroundColor==='rgb(22, 51, 41)'&&getComputedStyle(el).color==='rgb(133, 227, 186)';});
  const theme=await page.locator('main [data-rider-state="online"]').evaluate(el=>[getComputedStyle(el).color,getComputedStyle(el).backgroundColor]);
  assert.deepEqual(theme,['rgb(133, 227, 186)','rgb(22, 51, 41)']);
@@ -63,10 +68,13 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await daylight.click();assert.equal(await daylight.getAttribute('aria-checked'),'true');
  await page.screenshot({path:`/tmp/rider-profile-design-${width}.png`,fullPage:false});
  await daylight.click();assert.equal(await daylight.getAttribute('aria-checked'),'false');
+ await page.locator('#rider-working-area').fill('Ivory Park');await page.getByRole('button',{name:'Save area',exact:true}).click();
+ assert.equal(await page.locator('#rider-working-area').inputValue(),'Ivory Park');
  await page.waitForTimeout(400);
  await page.locator('#nav-dash').click();
  await page.locator('#nav-dash[aria-current=page]').waitFor();
  await page.locator('#dash-online-btn').waitFor();
+ assert.equal(await page.getByText('Ivory Park',{exact:true}).isVisible(),true);
  await page.locator('#dash-online-btn').click();
  await page.locator('main [data-rider-state="offline"]').waitFor({timeout:10000});
  await page.waitForTimeout(500);
@@ -90,6 +98,12 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  assert.equal(await sheet.count(),0);
  assert.equal(await workspace.locator('.rider-map-user-marker').count(),1);
  assert.equal(await workspace.locator('.rider-map-destination-marker').count(),1);
+ await context.setOffline(true);
+ await page.locator('[data-rider-state="disconnected"]').waitFor({timeout:10000});
+ await workspace.locator('[data-demo-gps]').waitFor();
+ assert.match(await workspace.locator('[data-demo-gps]').innerText(),/GPS ±15 m/);
+ await context.setOffline(false);
+ await page.locator('[data-rider-state="online"]').waitFor({timeout:10000});
  const bounds=await workspace.boundingBox();
  assert.ok(bounds && Math.abs(bounds.x)<2 && Math.abs(bounds.y)<2 && Math.abs(bounds.width-width)<2 && Math.abs(bounds.height-900)<2, JSON.stringify(bounds));
  const pulse=await dock.locator('.active-order-pulse').evaluate(el=>getComputedStyle(el,'::after').animationName);
@@ -133,7 +147,7 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
  await page.screenshot({path:`/tmp/rider-rehearsal-${width}.png`,fullPage:false});
  assert.deepEqual(external,[],JSON.stringify(external));assert.deepEqual(errors,[],JSON.stringify(errors));assert.equal(overflow,false);
- console.log(`${width}px: semantic colors, 22px icons, profile switch, active map and delivery lifecycle passed, no external traffic or JS errors, overflow=${overflow}`);
+ console.log(`${width}px: home photo, area preference, wider map/accuracy, offline active GPS fixture and delivery lifecycle passed, no external traffic or JS errors, overflow=${overflow}`);
  await context.close();
 }
 await browser.close();

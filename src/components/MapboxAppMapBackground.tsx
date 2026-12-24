@@ -1,13 +1,14 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Map, { Marker, Source, Layer, MapRef, NavigationControl } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { MapPin, Navigation, Compass, Map as MapIcon } from 'lucide-react';
+import { MapPin, Navigation, Compass, Map as MapIcon, LocateFixed, Clock } from 'lucide-react';
 import useSupercluster from 'use-supercluster';
 import { DeliveryOrder } from '../types';
 import { CARTO_DARK_RASTER, CARTO_LIGHT_RASTER } from '../lib/mapStyles';
+import { RIDER_MAP_CAMERA, riderGpsView, reliableRiderBearing, isCartoRasterTile } from '../utils/riderMapPolicy';
+import type { LocalRiderPosition } from '../utils/riderRuntimePolicy';
 
 const EMPTY_ORDERS_ARRAY: DeliveryOrder[] = [];
-const DEFAULT_MAP_CENTER: [number, number] = [-25.9964, 28.2268];
 
 export const AppMapBackground = React.memo(function AppMapBackground({
   activeOrder,
@@ -24,6 +25,8 @@ export const AppMapBackground = React.memo(function AppMapBackground({
   highlightedOrderId,
   highContrast,
   hideNavigationHUD,
+  riderFix,
+  gpsNow,
 }: {
   isOnline?: boolean;
   activeOrder?: DeliveryOrder | null;
@@ -40,6 +43,8 @@ export const AppMapBackground = React.memo(function AppMapBackground({
   highlightedOrderId?: string | null;
   hideNavigationHUD?: boolean;
   highContrast?: boolean;
+  riderFix?: LocalRiderPosition | null;
+  gpsNow?: number;
 }) {
   const mapRef = useRef<MapRef | null>(null);
 
@@ -57,7 +62,7 @@ export const AppMapBackground = React.memo(function AppMapBackground({
   );
 
   const [routeCoordinates, setRouteCoordinates] = useState<number[][]>([]);
-  const hasPrecipitation = false; // Weather is deliberately not fetched by the map.
+  const gpsView = riderGpsView(riderFix??null,gpsNow??Date.now());
   
   // Keep the map synchronized only with an actual device/profile position.
   useEffect(() => {
@@ -74,139 +79,58 @@ export const AppMapBackground = React.memo(function AppMapBackground({
     return () => clearTimeout(timer);
   }, [riderLocation, riderProfileLat, riderProfileLng]);
 
-  const targetPos: [number, number] | null = useMemo(() => {
-    if (!activeOrder) return null;
-    if (activeOrder.delivery_status === 'rider_assigned') {
-      return Number.isFinite(activeOrder.shop_lat) && Number.isFinite(activeOrder.shop_lng)
-        ? [activeOrder.shop_lat as number, activeOrder.shop_lng as number]
-        : null;
-    }
-    if (activeOrder.delivery_status === 'picked_up' || activeOrder.delivery_status === 'delivering') {
-      return Number.isFinite(activeOrder.lat) && Number.isFinite(activeOrder.lng)
-        ? [activeOrder.lat as number, activeOrder.lng as number]
-        : null;
-    }
-    return null;
-  }, [activeOrder]);
+  const orderStatus=activeOrder?.delivery_status;
+  const shopLat=activeOrder?.shop_lat, shopLng=activeOrder?.shop_lng;
+  const customerLat=activeOrder?.lat, customerLng=activeOrder?.lng;
+  const hasActiveOrder=Boolean(activeOrder);
+  const targetPos: [number, number] | null = useMemo(()=>{
+    const point=orderStatus==='rider_assigned'?[shopLat,shopLng]:
+      orderStatus==='picked_up'||orderStatus==='delivering'?[customerLat,customerLng]:null;
+    return point&&Number.isFinite(point[0])&&Number.isFinite(point[1])&&Math.abs(point[0]!)<=90&&Math.abs(point[1]!)<=180
+      ?[point[0]!,point[1]!]:null;
+  },[orderStatus,shopLat,shopLng,customerLat,customerLng]);
 
   // A straight-line guide is not road routing. No automatic disclosure of
   // precise rider/customer endpoints to a public routing service.
   useEffect(() => {
-    setRouteCoordinates(riderPos && targetPos ? [[riderPos[1], riderPos[0]], [targetPos[1], targetPos[0]]] : []);
+    setRouteCoordinates(riderPos && targetPos && (riderFix===undefined || gpsView.usable) ? [[riderPos[1], riderPos[0]], [targetPos[1], targetPos[0]]] : []);
     onETAUpdate?.(0);
     onDistanceUpdate?.(0);
     onProgressUpdate?.(0);
-  }, [riderPos, targetPos, onDistanceUpdate, onETAUpdate, onProgressUpdate]);
+  }, [riderPos, targetPos, riderFix, gpsView.usable, onDistanceUpdate, onETAUpdate, onProgressUpdate]);
 
   const [viewState, setViewState] = useState({
-    longitude: riderPos?.[1] ?? DEFAULT_MAP_CENTER[1],
-    latitude: riderPos?.[0] ?? DEFAULT_MAP_CENTER[0],
-    zoom: 15,
-    pitch: activeOrder ? 45 : 0, 
-    bearing: activeOrder ? 0 : 0
+    longitude: riderPos?.[1] ?? 0,
+    latitude: riderPos?.[0] ?? 0,
+    zoom: RIDER_MAP_CAMERA.defaultZoom, pitch: RIDER_MAP_CAMERA.pitch, bearing: 0
   });
-
   const [isFollowing, setIsFollowing] = useState(true);
-  const [riderBearing, setRiderBearing] = useState(0);
-  const [cameraMode, setCameraMode] = useState<'follow' | 'overview'>('follow');
-
-  const speedRef = useRef<number>(0);
-  const lastUpdateRef = useRef<number>(0);
-  const prevRiderPosRef = useRef<[number, number] | null>(null);
-
-  const getDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-    const R = 6371e3;
-    const p1 = lat1 * Math.PI/180;
-    const p2 = lat2 * Math.PI/180;
-    const dp = (lat2-lat1) * Math.PI/180;
-    const dl = (lon2-lon1) * Math.PI/180;
-    const a = Math.sin(dp/2) * Math.sin(dp/2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl/2) * Math.sin(dl/2);
-    return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)));
-  };
-
-  useEffect(() => {
-    if (activeOrder && riderPos && targetPos) {
-       if (mapRef.current) {
-          const now = Date.now();
-          const lastUp = lastUpdateRef.current === 0 ? now : lastUpdateRef.current;
-          const dt = (now - lastUp) / 1000;
-          let speed = speedRef.current;
-          
-          if (prevRiderPosRef.current && dt > 0) {
-            const distMoved = getDistance(prevRiderPosRef.current[0], prevRiderPosRef.current[1], riderPos[0], riderPos[1]);
-            const currentSpeed = distMoved / dt;
-            speed = speed * 0.7 + currentSpeed * 0.3; // smoothing
-            speedRef.current = speed;
-
-            if (distMoved > 0.5) {
-               const lat1 = prevRiderPosRef.current[0] * Math.PI/180;
-               const lon1 = prevRiderPosRef.current[1] * Math.PI/180;
-               const lat2 = riderPos[0] * Math.PI/180;
-               const lon2 = riderPos[1] * Math.PI/180;
-               const y = Math.sin(lon2 - lon1) * Math.cos(lat2);
-               const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(lon2 - lon1);
-               let brng = Math.atan2(y, x);
-               brng = brng * 180 / Math.PI;
-               setRiderBearing((brng + 360) % 360);
-            }
-          }
-          
-          lastUpdateRef.current = now;
-          prevRiderPosRef.current = riderPos;
-
-          if (isFollowing) {
-            if (cameraMode === 'follow') {
-              // 3D Immersive Follow Speed-Adaptive Zoom
-              mapRef.current.easeTo({
-                center: [riderPos[1], riderPos[0]],
-                zoom: 18.0, // High-fidelity zoomed in street-level path view
-                pitch: 62, // Slick 3D immersive tilt angle
-                bearing: riderBearing, // Dynamically align route facing forward
-                duration: 1000
-              });
-            } else {
-              const distanceToNext = getDistance(riderPos[0], riderPos[1], targetPos[0], targetPos[1]);
-              
-              // Scale zoom parameters based on speed and distance
-              const speedFactor = Math.min(speed / 15, 1); // Max factor at ~54km/h
-              const dynamicPadding = 40 + (speedFactor * 60);
-              
-              let pitch = 0;
-              if (distanceToNext < 1000) pitch = 30;
-              if (distanceToNext < 500) pitch = 50;
-              if (distanceToNext < 200) pitch = 65;
-
-              const lats = [riderPos[0], targetPos[0]];
-              const lngs = [riderPos[1], targetPos[1]];
-              const minLat = Math.min(...lats);
-              const maxLat = Math.max(...lats);
-              const minLng = Math.min(...lngs);
-              const maxLng = Math.max(...lngs);
-
-              mapRef.current.fitBounds(
-                [[minLng, minLat], [maxLng, maxLat]],
-                { 
-                  padding: { top: dynamicPadding + 50, bottom: dynamicPadding + 150, left: dynamicPadding + 20, right: dynamicPadding + 20 }, 
-                  duration: 1200, 
-                  maxZoom: Math.max(13, 17.5 - (speedFactor * 2)), 
-                  pitch 
-                }
-              );
-            }
-          }
-       }
-    } else if (highlightedOrderId) {
-       const order = allOrders.find(o => o.id === highlightedOrderId);
-       if (order && order.shop_lat && order.shop_lng && mapRef.current) {
-           mapRef.current.flyTo({
-             center: [order.shop_lng, order.shop_lat],
-             zoom: 15,
-             pitch: 0,
-             duration: 1200
-           });
-       }
+  const [riderBearing, setRiderBearing] = useState<number|null>(null);
+  const [cameraMode, setCameraMode] = useState<'follow' | 'overview'>('overview');
+  const lastFix = useRef<LocalRiderPosition|null>(null);
+  useEffect(()=>{
+    if (!riderFix) {setRiderBearing(null);lastFix.current=null;return;}
+    setRiderBearing(reliableRiderBearing(lastFix.current,riderFix,Date.now()));
+    lastFix.current=riderFix;
+  },[riderFix]);
+  const mapReady=useRef(false);
+  const [ready,setReady]=useState(false);
+  useEffect(()=>{
+    const m=mapRef.current;
+    if(!ready||!mapReady.current||!m||!riderPos||!isFollowing)return;
+    if(hasActiveOrder&&targetPos&&cameraMode==='overview'){
+      const height=m.getContainer().clientHeight;
+      const padding={top:76,bottom:hideNavigationHUD?Math.min(200,Math.floor(height*.24)):76,left:36,right:36};
+      m.fitBounds([[Math.min(riderPos[1],targetPos[1]),Math.min(riderPos[0],targetPos[0])],[Math.max(riderPos[1],targetPos[1]),Math.max(riderPos[0],targetPos[0])]],{padding,duration:550,maxZoom:RIDER_MAP_CAMERA.maxOverviewZoom,pitch:0,bearing:0});
+    } else {
+      m.easeTo({center:[riderPos[1],riderPos[0]],zoom:cameraMode==='follow'?RIDER_MAP_CAMERA.followZoom:RIDER_MAP_CAMERA.defaultZoom,pitch:0,bearing:0,duration:550});
     }
-  }, [riderPos, targetPos, activeOrder, highlightedOrderId, allOrders, cameraMode, isFollowing, riderBearing]);
+  },[ready,riderPos,targetPos,hasActiveOrder,cameraMode,isFollowing,hideNavigationHUD]);
+  useEffect(()=>{
+    if(!highlightedOrderId||!ready)return;
+    const order=allOrders.find(o=>o.id===highlightedOrderId);
+    if(order&&Number.isFinite(order.shop_lat)&&Number.isFinite(order.shop_lng))mapRef.current?.easeTo({center:[order.shop_lng!,order.shop_lat!],zoom:RIDER_MAP_CAMERA.defaultZoom,pitch:0,bearing:0,duration:550});
+  },[ready,highlightedOrderId,allOrders]);
 
   const routeGeoJSON = useMemo(() => {
     return {
@@ -272,6 +196,7 @@ export const AppMapBackground = React.memo(function AppMapBackground({
           }
         }}
         onLoad={() => {
+          mapReady.current=true; setReady(true);
           if (mapRef.current) {
             const b = mapRef.current.getBounds();
             if (b) {
@@ -300,11 +225,9 @@ export const AppMapBackground = React.memo(function AppMapBackground({
         className={(highContrast !== undefined ? highContrast : localStorage.getItem('localeats_contrast') === 'true') ? "brightness-[1.2] contrast-[1.1] saturate-[1.0]" : "brightness-[1.1] contrast-[0.95] saturate-[0.85]"}
         style={{ width: '100%', height: '100%' }}
         transformRequest={(url) => {
-          if (url.includes('basemaps.cartocdn.com')) {
-            const forceOffline = localStorage.getItem('localeats_force_offline') === 'true';
-            if (forceOffline) {
-              return { url: `${url}?force_offline=true` };
-            }
+          if (isCartoRasterTile(url) && localStorage.getItem('localeats_force_offline') === 'true') {
+            if (!navigator.serviceWorker?.controller) return {url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQUAARottAAAAABJRU5ErkJggg=='};
+            const tile=new URL(url);tile.searchParams.set('force_offline','true');return {url:tile.toString()};
           }
           return { url };
         }}
@@ -326,46 +249,6 @@ export const AppMapBackground = React.memo(function AppMapBackground({
           <NavigationControl position="top-right" />
         </div>
         
-        {/* Tembisa High-Traffic Weather Impact Overlay */}
-        <Source id="high-traffic-routes" type="geojson" data={{
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              properties: {},
-              geometry: { type: 'LineString', coordinates: [[28.2045, -25.9922], [28.2268, -25.9964], [28.2450, -25.9850], [28.2580, -25.9995]] }
-            },
-            {
-              type: 'Feature',
-              properties: {},
-              geometry: { type: 'LineString', coordinates: [[28.2100, -25.9800], [28.2200, -25.9950], [28.2300, -26.0100]] }
-            }
-          ]
-        }}>
-          {hasPrecipitation ? (
-            <Layer 
-              id="rain-routes-glow"
-              type="line"
-              paint={{
-                'line-color': '#3b82f6',
-                'line-width': 12,
-                'line-blur': 10,
-                'line-opacity': 0.8
-              }}
-            />
-          ) : (
-            <Layer 
-              id="dry-routes"
-              type="line"
-              paint={{
-                'line-color': '#10b981',
-                'line-width': 4,
-                'line-opacity': 0.2
-              }}
-            />
-          )}
-        </Source>
-
         {/* Draw the Route Line with Glow Effect */}
         {activeOrder && routeCoordinates.length > 0 && (
           <Source id="route-source" type="geojson" data={routeGeoJSON}>
@@ -413,8 +296,8 @@ export const AppMapBackground = React.memo(function AppMapBackground({
 
         {/* Rider Icon */}
         <Marker longitude={riderPos[1]} latitude={riderPos[0]} anchor="center">
-           <div className="rider-map-user-marker" role="img" aria-label="Your location" style={{transform: `rotate(${riderBearing}deg)`}}>
-             <Navigation size={20} strokeWidth={2} aria-hidden="true"/>
+           <div className="rider-map-user-marker" role="img" aria-label={gpsView.kind==='stale'?'Last known location':'Your location'} style={{opacity:gpsView.kind==='stale'?.65:1,transform:riderBearing!==null&&gpsView.usable?`rotate(${riderBearing}deg)`:undefined}}>
+             {gpsView.kind==='stale'?<Clock size={20} strokeWidth={2} aria-hidden="true"/>:riderBearing!==null&&gpsView.usable?<Navigation size={20} strokeWidth={2} aria-hidden="true"/>:<LocateFixed size={20} strokeWidth={2} aria-hidden="true"/>}
            </div>
         </Marker>
 
@@ -471,7 +354,7 @@ export const AppMapBackground = React.memo(function AppMapBackground({
 
       {/* Role labels use both shape and color, and do not cover the top status strip. */}
       <div className={`absolute ${activeOrder?'top-16 left-3':'top-3 left-3'} bg-rider-surface/95 border border-rider-outline rounded-xl px-2.5 py-1.5 text-xs font-semibold shadow-sm z-10 pointer-events-none flex flex-wrap gap-2`}>
-        <span className="inline-flex items-center gap-1 text-rider-info"><Navigation size={15} strokeWidth={1.9} aria-hidden="true"/>You</span>
+        <span className="inline-flex items-center gap-1 text-rider-info"><LocateFixed size={15} strokeWidth={1.9} aria-hidden="true"/>{riderFix===undefined?'You':gpsView.label}</span>
         {targetPos&&<span className="inline-flex items-center gap-1 text-rider-warning"><MapPin size={15} strokeWidth={1.9} aria-hidden="true"/>Destination</span>}
         {!activeOrder&&points.length>0&&<span className="inline-flex items-center gap-1 text-rider-positive"><span className="w-2 h-2 rounded-full bg-rider-positive" aria-hidden="true"/>Orders</span>}
       </div>
@@ -498,8 +381,8 @@ export const AppMapBackground = React.memo(function AppMapBackground({
             <span className="relative inline-flex rounded-full h-2 w-2 bg-rider-action"></span>
           </span>
           <div className="text-left leading-tight">
-            <p className="font-black text-rider-action uppercase tracking-widest">OFFLINE DATA SAVE</p>
-            <p className="text-[8.5px] text-rider-secondary mt-0.5 font-sans font-semibold leading-normal">Bypassing live cellular cells. Rendering from local map memory.</p>
+            <p className="font-semibold text-rider-warning">Cached map only</p>
+            <p className="text-xs text-rider-secondary">Coverage may be incomplete. Directions are not stored.</p>
           </div>
         </div>
       )}
@@ -535,7 +418,7 @@ export const AppMapBackground = React.memo(function AppMapBackground({
             }`}
           >
             <Compass className="w-3 h-3 transition-transform duration-500 group-hover:rotate-45" />
-            3D Nav
+            Follow
           </button>
           <button
             onClick={(e) => {
@@ -562,11 +445,13 @@ export const AppMapBackground = React.memo(function AppMapBackground({
           onClick={(e) => {
             e.stopPropagation();
             e.nativeEvent.stopPropagation();
+            setCameraMode('overview');
             setIsFollowing(true);
             if (mapRef.current) {
               mapRef.current.easeTo({
                 center: [riderPos[1], riderPos[0]],
-                zoom: cameraMode === 'follow' ? 18.0 : 16,
+                zoom: cameraMode === 'follow' ? RIDER_MAP_CAMERA.followZoom : RIDER_MAP_CAMERA.defaultZoom,
+                pitch: 0, bearing: 0,
                 duration: 1000
               });
             }

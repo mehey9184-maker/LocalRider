@@ -285,49 +285,6 @@ export const getMerchantHeartbeatStatus = (updatedAtStr?: string): HeartbeatStat
 };
 
 /**
- * Returns a randomized tile host string for basemap caching systems.
- */
-export const getRandomHost = () => {
-  const hosts = ['a', 'b', 'c', 'd'];
-  return hosts[Math.floor(Math.random() * hosts.length)];
-};
-
-/**
- * Calculates tile coordinate ranges (x, y, z) for custom offline tile caching.
- */
-export const getTilesForCoordinate = (lat: number, lng: number, extent: number = 0.015) => {
-  const minLat = lat - extent;
-  const maxLat = lat + extent;
-  const minLng = lng - extent;
-  const maxLng = lng + extent;
-
-  const latToY = (la: number, z: number) => {
-    return Math.floor((1 - Math.log(Math.tan(la * Math.PI / 180) + 1 / Math.cos(la * Math.PI / 180)) / Math.PI) / 2 * Math.pow(2, z));
-  };
-
-  const lngToX = (ln: number, z: number) => {
-    return Math.floor((ln + 180) / 360 * Math.pow(2, z));
-  };
-
-  const tiles = [];
-  const zooms = [14, 15, 16];
-
-  for (const z of zooms) {
-    const minX = lngToX(minLng, z);
-    const maxX = lngToX(maxLng, z);
-    const minY = latToY(maxLat, z);
-    const maxY = latToY(minLat, z);
-
-    for (let x = minX; x <= maxX; x++) {
-      for (let y = minY; y <= maxY; y++) {
-        tiles.push({ x, y, z });
-      }
-    }
-  }
-  return tiles;
-};
-
-/**
  * Fuzzy matches search query with multiple target fields.
  */
 export const fuzzyMatch = (query: string, target: string): boolean => {

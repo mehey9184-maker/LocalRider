@@ -25,6 +25,7 @@ export function createRiderReadGate() {
 
 export type LocalRiderPosition = {
   latitude: number; longitude: number; accuracy: number; timestamp: number; mocked: boolean;
+  heading?: number | null; speed?: number | null;
 };
 
 export function shouldWatchRider(online: boolean, verification: string | undefined, visible: boolean) {

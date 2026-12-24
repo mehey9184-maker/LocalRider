@@ -97,6 +97,7 @@ import { DeliveryPinModal } from './components/DeliveryPinModal';
 
 import { RiderOffers } from './components/RiderOffers';
 import { RiderHistory } from './components/RiderHistory';
+import { DeliveryProgressSteps } from './components/DeliveryProgressSteps';
 import { RiderDeliveryDetails } from './components/RiderDeliveryDetails';
 import { riderFeeSummary, mustClearRiderReads, merchantNameForOrder, ledgerOrderForView } from './utils/riderOperations';
 import { Dashboard } from './components/Dashboard';
@@ -432,6 +433,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
   onRefresh: ()=>Promise<void>;
 }) => {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [chatOpen,setChatOpen]=useState(false);
   const reduceMotion = useReducedMotion();
   const toggleSheet = useCallback(() => setSheetOpen(open => !open), []);
   const closeSheet = () => {
@@ -529,6 +531,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
         }}
       />
       <AnimatePresence>{showSuccessOverlay&&<motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} role="status" className="absolute inset-0 z-[100] bg-black/95 flex flex-col gap-3 items-center justify-center text-center pointer-events-auto"><CheckCircle className="w-14 h-14 text-rider-positive" aria-hidden="true"/><h2 className="text-2xl font-bold text-white">Delivery confirmed</h2><p className="text-sm text-rider-secondary">Your handover was confirmed by the server.</p></motion.div>}</AnimatePresence>
+      {chatOpen&&<OrderChatModal key={currentOrder.id} order={currentOrder} isOpen={true} onClose={()=>setChatOpen(false)} currentRiderId={profile?.id} currentRiderName={profile?.name}/>}
       {/* One local navigation map; no automatic provider iframe. */}
       <div className="absolute inset-0 z-0 bg-rider-raised">
         {riderFix?
@@ -567,7 +570,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
       {!sheetOpen && <button id="active-delivery-dock" type="button" aria-expanded={false} aria-controls="active-delivery-sheet" onClick={toggleSheet}
         className="absolute left-1/2 -translate-x-1/2 bottom-[max(3rem,calc(env(safe-area-inset-bottom)+2rem))] z-[80] pointer-events-auto min-h-12 max-w-[calc(100%_-_1.5rem)] rounded-full border border-amber-500/60 bg-rider-surface/95 px-4 py-2.5 flex items-center gap-2 text-sm font-semibold text-white shadow-xl">
         <span className="active-order-pulse shrink-0" aria-hidden="true" />
-        <span className="whitespace-nowrap">{displayOrders.length === 1 ? 'Active order' : `${displayOrders.length} active orders`}</span>
+        <span className="min-w-0 flex flex-col items-start leading-tight"><span className="whitespace-nowrap">{displayOrders.length === 1 ? 'Active order' : `${displayOrders.length} active orders`}</span><span className="text-[11px] text-rider-secondary">{isPickedUp?'Drop-off':'Pickup'} · #{currentOrder.id.slice(-4).toUpperCase()}</span></span>
         <ChevronUp size={18} className="text-amber-400" aria-hidden="true"/>
       </button>}
 
@@ -596,6 +599,8 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
             <p className="text-sm text-rider-secondary">{currentOrder.delivery_status==='rider_assigned'?'Assigned by LocalEats':currentOrder.delivery_status==='picked_up'?'Pickup confirmed':'Delivery in progress'}</p>
           </div>
           {readState!=='ready'&&<div role="status" className="p-3 rounded-xl bg-rider-warning-bg text-rider-warning text-sm">Connection or delivery status is not verified. <button type="button" className="min-h-11 underline font-semibold" onClick={()=>void onRefresh()}>Refresh delivery</button></div>}
+          <DeliveryProgressSteps status={currentOrder.delivery_status} stale={readState!=='ready'}/>
+          <button type="button" onClick={()=>setChatOpen(true)} aria-label="Order chat" className="min-h-11 rounded-2xl bg-rider-raised border border-rider-outline px-3 flex items-center gap-2 text-sm font-semibold"><MessageSquare size={20} className="text-rider-action" aria-hidden="true"/> <span className="flex-1 text-left">Chat</span><span className="text-xs text-rider-secondary">3 participants</span><ChevronRight size={17} aria-hidden="true"/></button>
           <RiderDeliveryDetails key={currentOrder.id} order={currentOrder} pickedUp={isPickedUp}/>
           {isPickedUp&&onShowTracking&&<button type="button" className="min-h-11 text-sm text-rider-secondary underline" onClick={()=>onShowTracking(currentOrder.id)}>View tracking details</button>}
           <div className="sticky bottom-0 bg-rider-surface pt-2">
@@ -1636,7 +1641,7 @@ const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId, rid
                 className="w-full py-3 bg-rider-action hover:bg-rider-action-hover text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-[#f59e0b]/20 cursor-pointer"
               >
                 <MessageSquare className="w-4 h-4" />
-                Customer chat
+                Order chat
               </button>
             </BentoCard>
          </div>

@@ -7,6 +7,7 @@ export default defineConfig({
  base:'./', publicDir:false, plugins:[react(),tailwindcss()],
  define:{'import.meta.env.VITE_LOCALEATS_API_URL':JSON.stringify('https://localrider.invalid')},
  resolve:{alias:[
+ {find:'../services/orderChatProvider',replacement:resolve(fixture,'order-chat-fixture.ts')},
  {find:'firebase/auth',replacement:resolve(fixture,'firebase-auth.ts')},
  {find:'./supabase',replacement:resolve(fixture,'supabase.ts')},
  {find:/^(\.\.\/|\.\/)lib\/firebase$/,replacement:resolve(fixture,'firebase.ts')},

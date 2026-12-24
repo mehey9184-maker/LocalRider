@@ -91,8 +91,18 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await offer.waitFor();
  assert.match(await offer.innerText(),/2.4 km/);
  assert.match(await offer.innerText(),/18 min/);
- await offer.getByRole('button',{name:'Hide',exact:true}).click();
- await page.getByRole('button',{name:'Show hidden'}).click();
+ await page.screenshot({path:`/tmp/rider-offer-expanded-${width}.png`});
+ await offer.getByRole('button',{name:'Hide details',exact:true}).click();
+ await offer.locator('[id^="offer-details-"]').waitFor({state:'detached'});
+ assert.equal(await offer.getAttribute('data-collapsed'),'true');
+ assert.match(await offer.innerText(),/R15\.00/);
+ assert.match(await offer.innerText(),/2.4 km/);
+ assert.match(await offer.innerText(),/Example kitchen/i);
+ assert.equal(await offer.getByRole('button',{name:'Review offer'}).isVisible(),true);
+ await page.screenshot({path:`/tmp/rider-offer-collapsed-${width}.png`});
+ await offer.getByRole('button',{name:'Show details',exact:true}).click();
+ await offer.locator('[id^="offer-details-"]').waitFor();
+ assert.match(await offer.innerText(),/Delivery route/);
  await page.locator('#accept-dispatch-btn-demo-order-01').click();
  await page.getByRole('button',{name:'Cancel',exact:true}).click();
  await page.locator('#accept-dispatch-btn-demo-order-01').click();
@@ -122,6 +132,26 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await sheet.waitFor({timeout:5000});
  assert.equal(await sheet.getByRole('button',{name:'Arrived at shop',exact:true}).isVisible(),true);
  assert.match(await sheet.innerText(),/Pickup checklist/);
+ const progress=sheet.getByLabel('Delivery Progress Steps');
+ assert.equal(await progress.locator('[data-delivery-step="1"]').getAttribute('data-step-state'),'current');
+ assert.equal(await progress.locator('[data-delivery-step="3"]').getAttribute('data-step-state'),'pending');
+ await sheet.getByRole('button',{name:/Order chat/}).click();
+ const chat=page.getByRole('dialog',{name:'Order chat'});
+ await chat.waitFor();
+ assert.match(await chat.innerText(),/Isolated demo/);
+ for(const [role,message] of [['Rider','I am arriving at the shop.'],['Shop owner','Your order is ready.'],['Customer','Thank you, I will wait near the entrance.']]){
+  await chat.getByRole('button',{name:role,exact:true}).click();
+  await chat.getByRole('textbox',{name:'Message',exact:true}).fill(message);
+  await chat.getByRole('button',{name:'Send message'}).click();
+  await chat.getByText(message,{exact:true}).waitFor();
+ }
+ await chat.getByRole('button',{name:'Rider',exact:true}).click();
+ assert.match(await chat.innerText(),/Your order is ready/);
+ assert.match(await chat.innerText(),/Thank you, I will wait near the entrance/);
+ await page.screenshot({path:`/tmp/rider-order-chat-${width}.png`});
+ await chat.getByRole('button',{name:'Close order chat'}).click();
+ await chat.waitFor({state:'hidden'});
+
  await sheet.getByRole('button',{name:'Need help?'}).click();
  await sheet.getByRole('button',{name:'Shop is taking longer'}).click();
  assert.match(await sheet.innerText(),/Reports are not sent yet/);

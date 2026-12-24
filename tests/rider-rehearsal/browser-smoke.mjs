@@ -87,6 +87,14 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  // Claim through the actual app UI; only the fixture server handles writes.
  await page.locator('header details summary').click();
  await page.locator('#nav-feed').click();
+ const offer=page.locator('[data-offer="demo-order-01"]');
+ await offer.waitFor();
+ assert.match(await offer.innerText(),/2.4 km/);
+ assert.match(await offer.innerText(),/18 min/);
+ await offer.getByRole('button',{name:'Hide',exact:true}).click();
+ await page.getByRole('button',{name:'Show hidden'}).click();
+ await page.locator('#accept-dispatch-btn-demo-order-01').click();
+ await page.getByRole('button',{name:'Cancel',exact:true}).click();
  await page.locator('#accept-dispatch-btn-demo-order-01').click();
  await page.getByRole('button',{name:'Accept Order',exact:true}).click();
  const returnCue=page.locator('#active-delivery-return');
@@ -113,6 +121,11 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await dock.click();
  await sheet.waitFor({timeout:5000});
  assert.equal(await sheet.getByRole('button',{name:'Arrived at shop',exact:true}).isVisible(),true);
+ assert.match(await sheet.innerText(),/Pickup checklist/);
+ await sheet.getByRole('button',{name:'Need help?'}).click();
+ await sheet.getByRole('button',{name:'Shop is taking longer'}).click();
+ assert.match(await sheet.innerText(),/Reports are not sent yet/);
+ await sheet.getByRole('button',{name:'Need help?'}).click();
  await page.screenshot({path:`/tmp/rider-active-sheet-${width}.png`});
  await sheet.getByRole('button',{name:'Hide delivery controls'}).click();
  await sheet.waitFor({state:'detached'});

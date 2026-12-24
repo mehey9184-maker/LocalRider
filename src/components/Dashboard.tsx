@@ -12,7 +12,7 @@ import courierPhoto from '../assets/rider-home-courier.webp';
 
 interface DashboardProps {
   profile:RiderProfile;
-  todayEarnings:number;
+  todayEarnings:number|null;
   totalDeliveries?:number;
   history:DeliveryOrder[];
   onToggleOnline:()=>void;
@@ -83,7 +83,7 @@ export const Dashboard=React.memo(({profile,todayEarnings,totalDeliveries,histor
         <button id="toggle-stats-btn" type="button" aria-expanded={isStatsVisible} aria-controls="dash-stats-panel" onClick={()=>setIsStatsVisible(v=>!v)} className="min-h-12 w-full flex justify-between items-center px-4 text-sm font-semibold text-zinc-200"><span className="inline-flex items-center gap-3"><BarChart3 size={20} strokeWidth={1.9} aria-hidden="true"/>Your activity</span><ChevronDown size={20} strokeWidth={1.9} className={cn('transition-transform',isStatsVisible&&'rotate-180')} aria-hidden="true"/></button>
         <div id="dash-stats-panel" hidden={!isStatsVisible} className="px-4 pb-4 space-y-3">
           <div className="grid grid-cols-2 gap-3 border-t border-rider-outline pt-3">
-            <div><p className="text-xs text-rider-secondary">Recorded delivery fees</p><p className="text-lg font-semibold text-white"><AnimatedCounter value={todayEarnings||0} isCurrency/></p><p className="text-xs text-rider-secondary">Not a payout confirmation</p></div>
+            <div><p className="text-xs text-rider-secondary">Recorded delivery fees</p><p className="text-lg font-semibold text-white">{todayEarnings===null?'Unavailable':<AnimatedCounter value={todayEarnings} isCurrency/>}</p><p className="text-xs text-rider-secondary">Not a payout confirmation</p></div>
             <div><p className="text-xs text-rider-secondary">Completed deliveries</p><p className="text-lg font-semibold text-white">{totalDeliveries!=null?totalDeliveries:'Unavailable'}</p></div>
           </div>
           {!!cashOnHand&&cashOnHand>0&&<p className="text-xs text-rider-secondary">Cash held: R{cashOnHand.toFixed(2)}. Recorded locally. Cash deposits must be confirmed separately.</p>}

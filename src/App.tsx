@@ -38,19 +38,15 @@ import { ErrorBoundary } from 'react-error-boundary';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { 
 
-  House, ClipboardList, UserRound, ArrowLeft, CreditCard,
+  House, ClipboardList, UserRound, ArrowLeft,
   Bike, 
-  ShoppingBag, 
   Zap, 
   List, 
   Navigation, 
   CheckCircle, 
   ChevronRight,
-  ChevronLeft,
   MapPin,
-  Clock,
   LogOut,
-  Search,
   ArrowRight,
   Globe,
   ShieldAlert,
@@ -62,31 +58,24 @@ import {
   Plus,
   Rocket,
   X,
-  Mic,
-  MicOff,
   HelpCircle,
   Check,
-  Download,
   Trash2,
   SlidersHorizontal,
   ChevronDown,
   ChevronUp,
-  TrendingUp,
   Battery,
   Sun,
   MessageSquare,
   BellRing,
-  CloudLightning,
-  Package,
   Volume2,
-  Calendar,
   Camera,
   Loader2
 } from 'lucide-react';
-import MapboxMap, { Marker } from 'react-map-gl/maplibre';
+
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Toaster, toast } from 'sonner';
-import { createRiderReadGate, acceptLocalPosition, shouldWatchRider, shouldRefreshRider, type LocalRiderPosition, riderOrderForView, formatRiderDistance } from './utils/riderRuntimePolicy';
+import { createRiderReadGate, acceptLocalPosition, shouldWatchRider, shouldRefreshRider, type LocalRiderPosition, riderOrderForView } from './utils/riderRuntimePolicy';
 import {
   createUserWithEmailAndPassword,
   getAuth,
@@ -100,34 +89,35 @@ import {
 import { getErrorMessage } from './lib/errorHandling';
 import { getFirebaseApp } from './lib/firebase';
 import { User } from '@supabase/supabase-js';
-import { RiderProfile, DeliveryOrder, UserVehicle, DeliveryStatus, ShopConnection, AppView, WeatherData } from './types';
+import { RiderProfile, DeliveryOrder, UserVehicle, DeliveryStatus, ShopConnection, AppView } from './types';
 import { canToggleRiderAvailability, getRiderVerificationView } from './utils/riderVerification';
 import { cn } from './lib/utils';
 import { BentoCard } from './components/BentoCard';
 import { DeliveryPinModal } from './components/DeliveryPinModal';
-import { StatusBadge } from './components/StatusBadge';
-import { VoiceController } from './components/VoiceController';
+
+import { RiderOffers } from './components/RiderOffers';
+import { RiderHistory } from './components/RiderHistory';
+import { RiderDeliveryDetails } from './components/RiderDeliveryDetails';
+import { riderFeeSummary, mustClearRiderReads, merchantNameForOrder, ledgerOrderForView } from './utils/riderOperations';
 import { Dashboard } from './components/Dashboard';
 import { RiderStateStrip } from './components/RiderStateStrip';
-import { riderGpsView, RIDER_TILE_CACHE_NAME, RIDER_TILE_META_NAME, isCartoRasterTile } from './utils/riderMapPolicy';
+import { riderGpsView, RIDER_TILE_CACHE_NAME, RIDER_TILE_META_NAME } from './utils/riderMapPolicy';
 import { getRiderConsoleState, getRiderPrimaryView, canShowRiderHomeMap, getRiderActivePresentation } from './utils/riderConsolePolicy';
 import {
   safeJsonParse,
   isTodayLocal,
   useBatteryStatus,
-  getMerchantHeartbeatStatus,
-  formatOrderItem,
-  normalizeOrderItems
+  formatOrderItem
 } from './lib/appUtils';
 import { QRScanner } from './components/QRScanner';
 import { AppMapBackground } from './components/MapboxAppMapBackground';
-import { HistoryMap } from './components/HistoryMap';
+
 import { ProfileOnboarding } from './components/ProfileOnboarding';
 import { RiderInteractiveTour } from './components/RiderInteractiveTour';
 import { OrderChatModal } from './components/OrderChatModal';
 import { audioSynth } from './lib/audioSynth';
 import { PhoneInput } from './components/PhoneInput';
-import { CARTO_DARK_RASTER, CARTO_LIGHT_RASTER } from './lib/mapStyles';
+
 import {
   claimDeliveryMission,
   completeDelivery,
@@ -146,73 +136,14 @@ import {
   setRiderAvailability,
   type RiderAccessProfile,
 } from './services/riderAccessBackend';
-import { OrderCardSkeleton, OrderTrackingSkeleton, MainBootstrapSkeleton } from './components/ShimmerSkeleton';
+import { OrderTrackingSkeleton, MainBootstrapSkeleton } from './components/ShimmerSkeleton';
 import { GlobalLegalModal } from './components/GlobalLegalModal';
 import { NetworkHealthIndicator } from './components/NetworkHealthIndicator';
-import { 
-  ResponsiveContainer, 
-  AreaChart, 
-  Area, 
-  XAxis, 
-  CartesianGrid, 
-  Tooltip,
-  BarChart,
-  Bar,
-  YAxis
-} from 'recharts';
+
 
 // --- Auth Views ---
 
 // --- UI Helpers ---
-const HorizontalScrollHint = ({ children, className, noPadding = false }: { children: React.ReactNode, className?: string, noPadding?: boolean }) => {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [showRight, setShowRight] = useState(true);
-  const [showLeft, setShowLeft] = useState(false);
-
-  const checkScroll = () => {
-    if (!scrollRef.current) return;
-    const { scrollLeft, scrollWidth, clientWidth } = scrollRef.current;
-    setShowLeft(scrollLeft > 5);
-    setShowRight(scrollLeft < scrollWidth - clientWidth - 5);
-  };
-
-  useEffect(() => {
-    checkScroll();
-    window.addEventListener('resize', checkScroll);
-    return () => window.removeEventListener('resize', checkScroll);
-  }, []);
-
-  return (
-    <div className={cn("relative group w-full", className)}>
-      <div 
-        className={cn(
-          "absolute left-0 top-0 bottom-0 w-8 bg-gradient-to-r from-zinc-950 to-transparent pointer-events-none z-10 flex items-center justify-start transition-opacity duration-300",
-          showLeft ? "opacity-100" : "opacity-0"
-        )}
-      >
-        <ChevronLeft className="w-3 h-3 text-white/40 ml-1" />
-      </div>
-      
-      <div 
-        ref={scrollRef}
-        onScroll={checkScroll}
-        className={cn("overflow-x-auto no-scrollbar flex items-center gap-2", noPadding ? "" : "pb-1 sm:pb-0")}
-      >
-        {children}
-      </div>
-
-      <div 
-        className={cn(
-          "absolute right-0 top-0 bottom-0 w-12 bg-gradient-to-l from-zinc-950 via-zinc-950/80 to-transparent pointer-events-none z-10 flex items-center justify-end transition-opacity duration-300",
-          showRight ? "opacity-100" : "opacity-0"
-        )}
-      >
-        <ChevronRight className="w-4 h-4 text-white/50 mr-1 animate-pulse" />
-      </div>
-    </div>
-  );
-};
-
 const mapFirebaseUser = (firebaseUser: FirebaseUser): User => ({
   id: firebaseUser.uid,
   email: firebaseUser.email,
@@ -429,19 +360,6 @@ const AuthView = () => {
 // --- Dashboard Component ---
 
 
-const getDistanceBetween = (lat1?: number, lon1?: number, lat2?: number, lon2?: number): number => {
-  if (lat1 == null || lon1 == null || lat2 == null || lon2 == null || ![lat1,lon1,lat2,lon2].every(Number.isFinite)) return NaN;
-  const R = 6371; // km
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLon = (lon2 - lon1) * Math.PI / 180;
-  const a = 
-    Math.sin(dLat/2) * Math.sin(dLat/2) +
-    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-    Math.sin(dLon/2) * Math.sin(dLon/2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-  return R * c;
-};
-
 const ProfileCompletionView = ({
   user,
   onSaved,
@@ -502,760 +420,7 @@ const ProfileCompletionView = ({
   );
 };
 
-const RouteMiniMap = ({ 
-  shopLat, shopLng, customerLat, customerLng, riderLat, riderLng, isHighContrastMode 
-}: { 
-  shopLat?: number, shopLng?: number, 
-  customerLat?: number, customerLng?: number, 
-  riderLat?: number, riderLng?: number,
-  isHighContrastMode?: boolean
-}) => {
-  const centerLat = shopLat || -25.9894;
-  const centerLng = shopLng || 28.2148;
-  
-  return (
-    <div className="w-full h-44 rounded-2xl bg-rider-surface overflow-hidden border border-zinc-900 relative">
-      <MapboxMap 
-        initialViewState={{
-          longitude: centerLng,
-          latitude: centerLat,
-          zoom: 12
-        }}
-        mapStyle={isHighContrastMode 
-          ? CARTO_LIGHT_RASTER
-          : CARTO_DARK_RASTER}
-        attributionControl={true}
-        className={isHighContrastMode ? "brightness-[1.2] contrast-[1.1] saturate-[1.0]" : "brightness-[1.1] contrast-[0.95] saturate-[0.85]"}
-        style={{ width: '100%', height: '100%' }}
-        transformRequest={(url, resourceType) => {
-          if (resourceType === 'Tile' && isCartoRasterTile(url)) {
-            const forceOffline = localStorage.getItem('localeats_force_offline') === 'true';
-            if (forceOffline) {
-              if (!navigator.serviceWorker?.controller) return {url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQUAARottAAAAABJRU5ErkJggg=='};
-              const tile=new URL(url);tile.searchParams.set('force_offline','true');return {url:tile.toString()};
-            }
-          }
-          return { url };
-        }}
-      >
-        {riderLat && riderLng && (
-          <Marker longitude={riderLng} latitude={riderLat}>
-            <div className="flex flex-col items-center">
-              <span className="text-[7px] bg-cyan-950/90 text-rider-info font-bold px-1 py-0.5 rounded border border-cyan-500/30 uppercase tracking-widest mb-1 scale-90 whitespace-nowrap">YOU</span>
-              <div className="w-3.5 h-3.5 rounded-full bg-cyan-500 border border-white flex items-center justify-center shadow-[0_0_8px_#22d3ee]">
-                <div className="w-1.5 h-1.5 bg-black rounded-full" />
-              </div>
-            </div>
-          </Marker>
-        )}
-        {shopLat && shopLng && (
-          <Marker longitude={shopLng} latitude={shopLat}>
-            <div className="flex flex-col items-center">
-              <span className="text-[7px] bg-amber-950/90 text-rider-action font-bold px-1 py-0.5 rounded border border-amber-500/30 uppercase tracking-widest mb-1 scale-90 whitespace-nowrap">STORE</span>
-              <div className="w-3.5 h-3.5 rounded-full bg-rider-action border border-white flex items-center justify-center shadow-[0_0_8px_#f59e0b]">
-                <div className="w-1.5 h-1.5 bg-black rounded-full" />
-              </div>
-            </div>
-          </Marker>
-        )}
-        {customerLat && customerLng && (
-          <Marker longitude={customerLng} latitude={customerLat}>
-            <div className="flex flex-col items-center">
-              <span className="text-[7px] bg-rose-950/90 text-rose-400 font-bold px-1 py-0.5 rounded border border-rose-500/30 uppercase tracking-widest mb-1 scale-90 whitespace-nowrap">DROP</span>
-              <div className="w-3.5 h-3.5 rounded-full bg-rose-500 border border-white flex items-center justify-center shadow-[0_0_8px_#f43f5e]">
-                <div className="w-1.5 h-1.5 bg-black rounded-full" />
-              </div>
-            </div>
-          </Marker>
-        )}
-      </MapboxMap>
-    </div>
-  );
-};
-
-const OrdersFeed = React.memo(({ 
-  orders,
-  connections = [],
-  setView,
-  onAccept, 
-  isOnline, 
-  offerReadState,
-  surgeMultiplier, 
-  onRefresh,
-  activeOrdersCount,
-  riderName,
-  vehicleType,
-  riderLat,
-  riderLng,
-  isHighContrastMode,
-  weather
-}: { 
-  orders: DeliveryOrder[], 
-  connections?: ShopConnection[],
-  now?: number,
-  setView?: (v: AppView) => void,
-  onAccept: (id: string) => void, 
-  isOnline: boolean, 
-  offerReadState:'idle'|'loading'|'ready'|'unavailable',
-  surgeMultiplier: number, 
-  onRefresh: () => void,
-  activeOrdersCount: number,
-  riderName?: string,
-  vehicleType?: string,
-  riderLat?: number,
-  riderLng?: number,
-  isHighContrastMode?: boolean,
-  weather?: WeatherData | null
-}) => {
-  const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [instantAccept, setInstantAccept] = useState(() => localStorage.getItem('localeats_instant_accept') === 'true');
-
-  const toggleInstantAccept = () => {
-    const newVal = !instantAccept;
-    setInstantAccept(newVal);
-    localStorage.setItem('localeats_instant_accept', String(newVal));
-    toast.success(newVal ? 'Instant Quick accept Engaged' : 'Confirmation Safeties Restored', {
-      description: newVal ? 'Slide-to-accept will lock orders immediately.' : 'Modals will prompt you before dispatch locks.'
-    });
-  };
-  const [isRefreshing, setIsRefreshing] = useState(false);
-
-  const [highlightedOrderId, setHighlightedOrderId] = useState<string | null>(null);
-  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
-  const [riderNotes, setRiderNotes] = useState<Record<string, string>>({});
-  const scrollRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  
-  const seenOrderIds = useRef<Set<string>>(new Set(orders.map(o => o.id)));
-  const [newOrderIds, setNewOrderIds] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    let hasNew = false;
-    const currentNew = new Set<string>();
-    orders.forEach(o => {
-      if (!seenOrderIds.current.has(o.id)) {
-        seenOrderIds.current.add(o.id);
-        currentNew.add(o.id);
-        hasNew = true;
-      }
-    });
-    if (hasNew) {
-      setNewOrderIds(currentNew);
-      const timer = setTimeout(() => setNewOrderIds(new Set()), 4000);
-      return () => clearTimeout(timer);
-    }
-  }, [orders]);
-
-  const isLimitReached = activeOrdersCount >= 2;
-
-  const handleRefresh = useCallback(async () => {
-    setIsRefreshing(true);
-    await onRefresh();
-    setTimeout(() => setIsRefreshing(false), 1000);
-  }, [onRefresh]);
-
-  const isExtremeWeather = !!(weather && (weather.precipitation > 2 || weather.windSpeed > 25 || (weather.code >= 51 && weather.code <= 99)));
-
-  const filteredAndSortedOrders = useMemo(() => {
-    let result = orders.filter(o => {
-      if ((o.delivery_status as string) === 'potential') {
-        return false;
-      }
-      return o.order_type === 'delivery' && o.delivery_status === 'finding_rider' && !o.rider_id;
-    });
-
-    result = [...result].sort((a, b) => {
-      // Optimal algorithm: Sort to prioritize tasks with the lowest combination score of distance and ETA
-      const distA = Number.isFinite(Number(a.distance_km)) && a.distance_km != null ? Number(a.distance_km) : Infinity;
-      const distB = Number.isFinite(Number(b.distance_km)) && b.distance_km != null ? Number(b.distance_km) : Infinity;
-      const etaA = a.distance_km ? (distA / 20) * 60 : 0;
-      const etaB = b.distance_km ? (distB / 20) * 60 : 0;
-      
-      let distWeight = 0.7;
-      let etaWeight = 0.3;
-      
-      if (isExtremeWeather) {
-        // Extremely favor shorter stops under bad weather conditions
-        distWeight = 0.9;
-        etaWeight = 0.1;
-      }
-
-      const scoreA = distA * distWeight + etaA * etaWeight + (isExtremeWeather && distA > 4 ? 20 : 0);
-      const scoreB = distB * distWeight + etaB * etaWeight + (isExtremeWeather && distB > 4 ? 20 : 0);
-      return scoreA - scoreB; // Lower score = higher optimization
-    });
-
-    return result;
-  }, [orders, isExtremeWeather]);
-
-  const activeConnectionInfo = useMemo(() => {
-    if (!connections || connections.length === 0) return null;
-    const primaryConnection = connections[0];
-    return {
-      primaryConnection,
-      shopName: primaryConnection.shop.name || `Merchant ${String(primaryConnection.shop.id).slice(0, 4)}`,
-      status: primaryConnection.status,
-    };
-  }, [connections]);
-
-  return (
-    <div className="px-3 xs:px-4 sm:px-6 py-4 xs:py-6 space-y-6 pb-28 xs:pb-32 sm:pb-36 max-w-7xl mx-auto w-full">
-      {isExtremeWeather && (
-        <div className="bg-red-500/10 border border-red-500/20 text-red-500 p-4 rounded-[2rem] flex items-center gap-3.5 mb-2 shadow-[0_0_20px_rgba(239,68,68,0.05)] animate-pulse">
-          <div className="w-9 h-9 rounded-xl bg-red-500/20 flex items-center justify-center shrink-0">
-            <CloudLightning className="w-5 h-5 text-red-400" />
-          </div>
-          <div className="flex-1">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-widest text-red-400 font-headline">Extreme Weather Dispatch Active</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-              <span className="text-[8px] font-mono text-rider-muted uppercase font-black">Safety Routing</span>
-            </div>
-            <p className="text-[10px] text-rider-secondary font-sans font-bold leading-tight mt-1">
-              For your safety, the marketplace feed has prioritized short, local drops. High-distance orders are penalized to minimize hazardous exposure.
-            </p>
-          </div>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-3">
-        <div className="space-y-3">
-          <header className="flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-2">
-               <h2 className="text-xl xs:text-2xl font-headline font-black italic uppercase tracking-tighter text-white">Available deliveries</h2>
-               <div className="flex items-center gap-2">
-                  {isOnline && (
-                     <button 
-                       onClick={handleRefresh}
-                       className={cn(
-                         "bg-rider-action/10 border border-rider-action/30 px-3.5 py-1.5 rounded-xl flex items-center gap-2 transition-all active:scale-90",
-                         isRefreshing && "animate-pulse brightness-150"
-                       )}
-                     >
-                       <Radar className={cn("w-3 h-3 text-rider-action", isRefreshing && "animate-spin")} />
-                       <span className="text-[10px] font-black text-rider-action tracking-wider">
-                         {isRefreshing ? 'Refreshing…' : 'Refresh'}
-                       </span>
-                     </button>
-                  )}
-               </div>
-            </div>
-        
-        {/* Authoritative store connection status */}
-        {activeConnectionInfo && (
-          <div className="bg-rider-raised/90 border border-rider-outline rounded-2xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-lg">
-            <div className="flex items-center gap-3">
-              <div className={cn(
-                "p-2 border rounded-xl",
-                activeConnectionInfo.status === 'approved' ? "bg-emerald-500/10 border-emerald-500/20 text-rider-positive" : activeConnectionInfo.status === 'pending' ? "bg-amber-500/10 border-amber-500/20 text-amber-400" : "bg-red-500/10 border-red-500/20 text-red-400"
-              )}>
-                <Globe className="w-4 h-4" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-rider-secondary">Store Relationship</span>
-                  <span className={cn(
-                    "w-1.5 h-1.5 rounded-full",
-                    activeConnectionInfo.status === 'approved' ? "bg-emerald-500 animate-pulse" : activeConnectionInfo.status === 'pending' ? "bg-amber-500" : "bg-red-500"
-                  )} />
-                </div>
-                <p className="text-xs font-mono font-bold text-white mt-0.5">
-                  {activeConnectionInfo.shopName}
-                </p>
-              </div>
-            </div>
-            
-            <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-rider-outline">
-              <div className="flex items-center gap-2 bg-black/60 px-3 py-1.5 rounded-xl border border-rider-outline">
-                <ShieldAlert className={cn("w-3.5 h-3.5", activeConnectionInfo.status === 'approved' ? "text-rider-positive" : activeConnectionInfo.status === 'pending' ? "text-rider-action" : "text-red-500")} />
-                <div className="flex flex-col">
-                  <span className="text-[8px] font-black uppercase text-rider-muted">Merchant decision</span>
-                  <span className={cn("text-xs font-mono font-bold", activeConnectionInfo.status === 'approved' ? "text-rider-positive" : activeConnectionInfo.status === 'pending' ? "text-rider-action" : "text-red-500")}>
-                    {activeConnectionInfo.status === 'approved' ? 'APPROVED / CONNECTED' : activeConnectionInfo.status === 'pending' ? 'WAITING FOR MERCHANT APPROVAL' : 'REJECTED / REVOKED'}
-                  </span>
-                </div>
-              </div>
-              
-              {setView && (
-                <button 
-                  onClick={() => setView('hub')}
-                  className="text-[10px] font-black uppercase tracking-wider text-rider-secondary hover:text-white bg-rider-hover/80 hover:bg-rider-hover px-3 py-2 rounded-xl transition-all"
-                >
-                  Manage
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Delivery Range & Active Load Limit Status Bar */}
-        <div className="bg-rider-surface/80 border border-rider-outline rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className={cn(
-              "px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider flex items-center gap-1.5 border font-mono",
-              isLimitReached
-                ? "bg-red-500/10 text-red-400 border-red-500/30"
-                : "bg-emerald-500/10 text-rider-positive border-emerald-500/30"
-            )}>
-              <span className={cn("w-2 h-2 rounded-full", isLimitReached ? "bg-red-500 animate-ping" : "bg-emerald-400")} />
-              ACTIVE LOAD: {activeOrdersCount}/2 MISSIONS
-            </span>
-            <span className="bg-rider-info-bg border border-rider-outline text-rider-info px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider flex items-center gap-1.5 font-mono">
-              <MapPin className="w-3 h-3 text-rider-info" />
-              Location verified per order
-            </span>
-          </div>
-          {isLimitReached && (
-            <span className="text-[10px] font-black text-red-400 uppercase tracking-wider italic font-mono">
-              ⛔ CAPACITY FULL — Complete an active delivery to claim new missions
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-             <p className="text-[11px] text-rider-muted font-black uppercase tracking-[0.3em] flex items-center gap-2 italic">
-               Orders nearby
-             </p>
-             {surgeMultiplier > 1 && (
-               <div className="bg-orange-600 text-white px-3 py-1 rounded-xl shadow-lg border border-orange-500 animate-pulse">
-                  <span className="text-[10px] font-black uppercase">Bonus x{surgeMultiplier.toFixed(1)}</span>
-               </div>
-             )}
-          </div>
-          
-          {/* Slipstream Instant Accept Switch */}
-          <div className="flex items-center gap-2.5 bg-rider-raised border border-rider-outline px-3 py-1.5 rounded-2xl">
-            <span className="text-[9px] font-black text-rider-secondary uppercase tracking-widest leading-none">Quick accept</span>
-            <button
-              onClick={toggleInstantAccept}
-              className={cn(
-                "relative w-9 h-5 rounded-full transition-colors duration-200 outline-none flex items-center p-0.5 pointer-events-auto",
-                instantAccept ? "bg-emerald-500" : "bg-zinc-700"
-              )}
-              title="Toggle instant accept mode"
-            >
-              <motion.div 
-                layout
-                className="w-4 h-4 bg-black rounded-full"
-                animate={{ x: instantAccept ? '16px' : '0px' }}
-                transition={{ type: "spring", stiffness: 500, damping: 30 }}
-              />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {confirmId && (
-        <motion.div 
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-sm flex items-center justify-center p-6"
-        >
-          <BentoCard className="w-full max-w-sm border-rider-action/30">
-            <ShieldAlert className="w-12 h-12 text-rider-action mb-4 mx-auto" />
-            <h3 className="text-xl font-black italic text-center text-white mb-2">Accept this order?</h3>
-            <div className="flex justify-center items-center gap-2 mb-4">
-              <span className="text-sm font-bold text-white uppercase">{riderName || 'Rider'}</span>
-              {vehicleType && (
-                <span className="text-[10px] font-black italic text-rider-secondary uppercase tracking-widest px-2 py-0.5 bg-rider-hover rounded-full">
-                  {vehicleType}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-rider-muted text-center mb-6 leading-relaxed">
-              Once accepted, you will be responsible for this delivery.
-            </p>
-            <div className="flex flex-col gap-3">
-              <button 
-                onClick={() => {
-                  onAccept(confirmId);
-                  setConfirmId(null);
-                }}
-                className="w-full py-4 bg-rider-action text-black font-black uppercase italic tracking-widest rounded-xl active:scale-95 transition-all"
-              >
-                Accept Order
-              </button>
-              <button 
-                onClick={() => setConfirmId(null)}
-                className="w-full py-4 bg-rider-raised border border-rider-outline text-rider-muted font-bold uppercase tracking-widest rounded-xl active:scale-95 transition-all"
-              >
-                Cancel
-              </button>
-            </div>
-          </BentoCard>
-        </motion.div>
-      )}
-
-      {isRefreshing ? (
-        <div className="space-y-4 mt-2">
-          <OrderCardSkeleton isHighContrastMode={isHighContrastMode} />
-          <OrderCardSkeleton isHighContrastMode={isHighContrastMode} />
-          <OrderCardSkeleton isHighContrastMode={isHighContrastMode} />
-        </div>
-      ) : filteredAndSortedOrders.length === 0 ? (
-        <div className="rounded-3xl border border-rider-outline bg-rider-raised/30 px-5 py-10 flex flex-col items-center text-center gap-3">
-          <div className="w-14 h-14 rounded-full border border-rider-control-border bg-rider-raised flex items-center justify-center"><List size={25} className="text-rider-secondary"/></div>
-          <h3 className="text-lg font-semibold text-white">{isOnline?(offerReadState==='unavailable'?'Offers unavailable':offerReadState==='ready'?'No available deliveries':'Checking offers…'):'Not taking orders'}</h3>
-          <p className="text-sm text-rider-secondary max-w-sm">{isOnline?(offerReadState==='unavailable'?'Refresh to check again.':offerReadState==='ready'?'Orders appear here when the delivery service offers them.':'Waiting for LocalEats to load offers.'):'Check your availability on Home. No new order can be confirmed while offline.'}</p>
-          {!isOnline&&setView&&<button onClick={()=>setView('dash')} className="min-h-11 rounded-full bg-rider-action text-black px-5 font-semibold">Go to Home</button>}
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <AnimatePresence mode="popLayout">
-            {filteredAndSortedOrders.map(order => {
-              const riderToShopDist = getDistanceBetween(riderLat, riderLng, order.shop_lat, order.shop_lng);
-              const shopToCustomerDist = order.distance_km == null ? NaN : Number(order.distance_km);
-              const totalTripDist = riderToShopDist + shopToCustomerDist;
-              const isNew = newOrderIds.has(order.id);
-
-              return (
-                <motion.div 
-                  layout
-                  key={order.id}
-                  initial={{ opacity: 0, y: 40, scale: 0.8 }}
-                  animate={{ 
-                    opacity: 1, 
-                    y: 0, 
-                    scale: 1,
-                    boxShadow: isNew 
-                      ? ['0px 0px 0px rgba(245,158,11,0)', '0px 0px 40px rgba(245,158,11,0.8)', '0px 0px 0px rgba(245,158,11,0)'] 
-                      : 'none',
-                  }}
-                  exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.15 } }}
-                  transition={{ 
-                    duration: 0.5, 
-                    type: "spring", 
-                    bounce: 0.5,
-                    boxShadow: { duration: 1.5, ease: "easeOut", times: [0, 0.2, 1] }
-                  }}
-                  className="relative overflow-hidden rounded-[2rem]"
-                  ref={el => scrollRefs.current[order.id] = el}
-                  onClick={() => setHighlightedOrderId(order.id)}
-                >
-                <motion.div
-                  layout
-                  className="relative bg-black z-10 "
-                >
-                  <BentoCard 
-                    className={cn(
-                      "border-l-4 border-l-rider-action shadow-2xl overflow-hidden group transition-all duration-500",
-                      highlightedOrderId === order.id ? "ring-2 ring-rider-action ring-offset-4 ring-offset-black scale-[0.99] brightness-125" : ""
-                    )} 
-                    glow={order.delivery_fee > 50 || highlightedOrderId === order.id}
-                  >
-                    <div className="flex justify-between items-start mb-6">
-                      <div>
-                        <div className="mb-3 flex items-center gap-3 flex-wrap">
-                           <StatusBadge status={order.delivery_status} />
-                           {(order.payment_method==='card_online'||order.payment_method==='cash_on_arrival') && <div className="inline-flex items-center gap-1.5 bg-rider-info-bg border border-rider-outline px-2.5 py-1 rounded-full text-xs font-semibold text-rider-info">
-                             <CreditCard size={14} strokeWidth={1.9} aria-hidden="true"/>{order.payment_method==='card_online'?'Card payment': 'Cash on arrival'}
-                           </div>}
-                           {order.delivery_status === 'finding_rider' && order.allow_external_riders ? (
-                             <div className="bg-rider-info-bg border border-rider-outline px-2.5 py-1 rounded-full flex items-center gap-1.5 shadow-[0_0_15px_rgba(6,182,212,0.15)] animate-pulse">
-                               <span className="w-1.5 h-1.5 rounded-full bg-rider-info animate-ping" />
-                               <span className="text-[9px] font-black text-rider-info uppercase tracking-widest italic font-mono leading-none">
-                                 📡 PUBLIC FLEET
-                               </span>
-                             </div>
-                           ) : (
-                             order.delivery_status === 'finding_rider' && (
-                               <div className="bg-rider-action/10 border border-rider-action/30 px-2.5 py-1 rounded-full flex items-center gap-1.5 shadow-[0_0_15px_rgba(245,158,11,0.15)]">
-                                 <span className="w-1.5 h-1.5 rounded-full bg-rider-action" />
-                                 <span className="text-[9px] font-black text-rider-action uppercase tracking-widest italic font-mono leading-none">
-                                   🔒 PRIVATE CONTRACT
-                                 </span>
-                               </div>
-                             )
-                           )}
-                           {(() => {
-                             const hb = getMerchantHeartbeatStatus(order.shop_updated_at);
-                             if (order.delivery_status === 'finding_rider' && hb.isOver48h) {
-                               return (
-                                 <div className="group/unverified relative bg-amber-500/10 border-2 border-amber-500/40 text-amber-500 px-2.5 py-1 rounded-full flex items-center gap-1 cursor-help transition-all duration-300 hover:bg-amber-500/20">
-                                   <span className="text-[9px] font-black uppercase tracking-widest italic flex items-center gap-1">
-                                     ⚠️ Unverified Shop Response
-                                   </span>
-                                   <div className="absolute left-1/2 bottom-full mb-2 -translate-x-1/2 w-64 bg-rider-surface border border-amber-500/50 text-amber-300 text-[11px] p-3 rounded-xl shadow-2xl opacity-0 scale-95 pointer-events-none group-hover/unverified:opacity-100 group-hover/unverified:scale-100 transition-all duration-200 z-[100] font-sans font-medium text-center leading-normal">
-                                     The merchant hasn't registered a device heartbeat in 48 hours. Please confirm they are open via phone before traveling.
-                                   </div>
-                                 </div>
-                               );
-                             }
-                             return null;
-                           })()}
-                           {order.match_score && (
-                             <div className="bg-rider-action/5 border border-rider-action/20 px-3 py-1 rounded-full">
-                               <span className="text-[10px] font-black text-rider-action uppercase tracking-widest italic">
-                                 {Math.min(100, Math.round(order.match_score * 2.5))}% Store Match
-                               </span>
-                             </div>
-                           )}
-                           <div className="bg-rider-hover/50 border border-white/5 px-2 py-1 rounded-full flex items-center gap-1">
-                              <span className="text-[10px] font-semibold text-rider-secondary">Delivery details</span>
-                              <ArrowRight size={8} className="text-rider-muted" />
-                           </div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 mb-2">
-                          <h3 className="text-2xl font-headline font-black italic text-white uppercase tracking-tight leading-none">
-                            {order.restaurant_name || 'Shop details unavailable'}
-                          </h3>
-                          {(() => {
-                            const hb = getMerchantHeartbeatStatus(order.shop_updated_at);
-                            return (
-                              <div className="flex items-center gap-1.5 bg-rider-raised/60 border border-white/5 py-0.5 px-2 rounded-full">
-                                <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", hb.dotColorClass)} />
-                                <span className={cn("text-[8.5px] font-black uppercase tracking-wider font-sans", hb.colorClass)}>
-                                  {hb.durationText}
-                                </span>
-                              </div>
-                            );
-                          })()}
-                        </div>
-                        <div className="flex flex-col gap-1.5">
-                          <div className="flex items-center gap-2 text-rider-secondary">
-                            <MapPin className="w-4 h-4 text-rider-action shrink-0" />
-                            <span className="text-xs font-bold truncate max-w-[200px]">{[order.address, order.city].filter(Boolean).join(', ') || 'Location unavailable'}</span>
-                          </div>
-                          <div className="flex items-center gap-4 text-rider-muted">
-                            <div className="flex flex-col gap-1">
-                              <span className="text-[8px] font-black text-rider-action uppercase tracking-widest">Distance to Merchant Store</span>
-                              <div className="flex items-center gap-1.5">
-                                <Navigation className="w-3.5 h-3.5 text-orange-600" />
-                                <span className="text-[11px] font-black italic text-orange-600 uppercase tracking-widest">
-                                  {formatRiderDistance(riderToShopDist)}
-                                </span>
-                              </div>
-                            </div>
-                            
-                            <div className="flex flex-col gap-1">
-                              <span className="text-[8px] font-black text-rider-muted uppercase tracking-widest">Delivery time</span>
-                              <div className="flex items-center gap-1.5 bg-rider-raised border border-rider-outline px-2 py-0.5 rounded-md">
-                                 <Activity size={10} className="text-emerald-500 animate-pulse" />
-                                 <span className="text-[9px] font-black text-rider-positive uppercase tracking-tighter">
-                                   Route estimate unavailable
-                                 </span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="text-[10px] font-semibold text-rider-secondary">Delivery fee</div>
-                        <div className="text-xl font-bold text-rider-action">{Number.isFinite(Number(order.delivery_fee)) && order.delivery_fee != null ? `R${Number(order.delivery_fee).toFixed(2)}` : 'Unavailable'}</div>
-                        <p className="text-[10px] text-rider-secondary">Not a payout confirmation</p>
-                      </div>
-                    </div>
-
-                    {/* Trip Timeline Node Chain */}
-                    <div className="bg-rider-surface border border-zinc-900/80 p-5 rounded-[1.75rem] mb-6 relative overflow-hidden group/path">
-                      <div className="absolute top-0 right-0 p-1.5 bg-rider-surface border-l border-b border-rider-outline rounded-bl-xl">
-                        <span className="text-[8px] font-black text-rider-muted uppercase tracking-widest leading-none">Flightpath Spec</span>
-                      </div>
-                      <div className="flex items-center justify-between text-[9px] font-black text-rider-muted uppercase tracking-widest mb-4 italic">
-                        <span>Map Routing</span>
-                        <span className="text-rider-action font-mono">Total: {formatRiderDistance(totalTripDist)}</span>
-                      </div>
-                      <div className="relative flex items-center justify-between px-3 pt-2">
-                        {/* Connection dashed line */}
-                        <div className="absolute left-10 right-10 top-[26px] h-[2px] border-t-2 border-dashed border-rider-outline pointer-events-none z-0" />
-                        
-                        {/* Node 1: Rider (You) */}
-                        <div className="flex flex-col items-center z-10 w-20 text-center">
-                          <div className="w-9 h-9 rounded-full bg-rider-info-bg border border-rider-outline flex items-center justify-center text-rider-info mb-1.5 shadow-[0_0_15px_rgba(34,211,238,0.1)]">
-                            <Bike className="w-4 h-4" />
-                          </div>
-                          <span className="text-[8px] font-black uppercase text-rider-secondary">Rider Position</span>
-                          <span className="text-[10px] font-mono text-rider-info font-bold mt-0.5">Connected</span>
-                        </div>
-
-                        {/* Connection Leg 1 info */}
-                        <div className="flex flex-col items-center z-10 mx-0.5">
-                          <span className="text-[9px] font-mono font-black text-rider-secondary px-2 py-0.5 bg-rider-raised border border-rider-outline rounded-md">
-                            {riderToShopDist > 0 ? `${formatRiderDistance(riderToShopDist)}` : "Locating"}
-                          </span>
-                        </div>
-
-                        {/* Node 2: Shop */}
-                        <div className="flex flex-col items-center z-10 w-20 text-center">
-                          <div className="w-9 h-9 rounded-full bg-amber-500/10 border border-rider-action/30 flex items-center justify-center text-rider-action mb-1.5 shadow-[0_0_15px_rgba(245,158,11,0.1)]">
-                            <ShoppingBag className="w-4 h-4" />
-                          </div>
-                          <span className="text-[8px] font-black uppercase text-rider-secondary">Store / Merchant</span>
-                          <span className="text-[10px] font-mono text-rider-secondary font-semibold mt-0.5 truncate max-w-[80px]">{order.restaurant_name || "Merchant"}</span>
-                        </div>
-
-                        {/* Connection Leg 2 info */}
-                        <div className="flex flex-col items-center z-10 mx-0.5">
-                          <span className="text-[9px] font-mono font-black text-rider-secondary px-2 py-0.5 bg-rider-raised border border-rider-outline rounded-md">
-                            {formatRiderDistance(shopToCustomerDist)}
-                          </span>
-                        </div>
-
-                        {/* Node 3: Customer (Dropoff) */}
-                        <div className="flex flex-col items-center z-10 w-20 text-center">
-                          <div className="w-9 h-9 rounded-full bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-400 mb-1.5 shadow-[0_0_15px_rgba(244,63,94,0.1)]">
-                            <MapPin className="w-4 h-4" />
-                          </div>
-                          <span className="text-[8px] font-black uppercase text-rider-secondary">Dropoff Node</span>
-                          <span className="text-[10px] font-mono text-rose-500 font-bold mt-0.5">Objective</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4 mb-6">
-                      <div className="bg-rider-raised border border-rider-outline p-5 rounded-2xl group-hover:border-rider-control-border transition-colors">
-                        <span className="text-[9px] font-black text-rider-muted uppercase tracking-widest block mb-2 italic">Order Items</span>
-                        {order.items && order.items.length > 0 ? (
-                          <div className="space-y-1">
-                            {order.items.slice(0, 2).map((item, idx) => (
-                              <span key={idx} className="text-sm font-bold text-rider-secondary block truncate leading-tight uppercase font-headline italic">{formatOrderItem(item)}</span>
-                            ))}
-                            {order.items.length > 2 && (
-                              <span className="text-[10px] text-rider-muted font-black uppercase italic">+{order.items.length - 2} more items</span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-sm font-bold text-rider-secondary truncate uppercase font-headline italic">{formatOrderItem(order.product_name) || "Assorted Food Items"}</span>
-                        )}
-                      </div>
-                      <div className="bg-rider-raised border border-rider-outline p-5 rounded-2xl group-hover:border-rider-control-border transition-colors">
-                        <span className="text-[9px] font-black text-rider-muted uppercase tracking-widest block mb-2 italic">Order Total</span>
-                        <span className="text-lg font-headline font-black italic text-rider-action tracking-tight">R{Number(order.total_price || 0).toFixed(2)}</span>
-                      </div>
-                    </div>
-
-                    <div 
-                      className="mb-4 py-2 border border-rider-outline/50 bg-rider-raised/40 rounded-xl cursor-pointer hover:bg-rider-hover/80 transition-colors flex items-center justify-center gap-2"
-                      onClick={() => setExpandedOrderId(expandedOrderId === order.id ? null : order.id)}
-                    >
-                      <span className="text-[10px] font-black uppercase tracking-widest text-rider-action group-hover:text-white transition-colors">
-                        {expandedOrderId === order.id ? "Minimize Order Intel" : "Expand Mission Intel"}
-                      </span>
-                    </div>
-
-                    <AnimatePresence>
-                      {expandedOrderId === order.id && (
-                        <motion.div 
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="overflow-hidden mb-6"
-                        >
-                          <div className="pt-2 pb-4 space-y-4">
-                            <div className="bg-rider-raised/50 rounded-xl p-4 border border-rider-outline">
-                              <h4 className="text-[10px] font-black text-rider-muted uppercase tracking-widest mb-2 border-b border-rider-outline pb-2">Customer Profile</h4>
-                              <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-full bg-rider-hover flex items-center justify-center text-rider-action font-black">
-                                  {order.customer_name?.charAt(0) || 'C'}
-                                </div>
-                                <div>
-                                  <div className="text-sm font-bold text-white uppercase tracking-tight">{order.customer_name || 'Classified'}</div>
-                                  <div className="text-[10px] text-rider-muted font-mono">{order.phone || 'Comms Offline'}</div>
-                                </div>
-                              </div>
-                            </div>
-                            
-                            <div className="bg-rider-raised/50 rounded-xl p-4 border border-rider-outline">
-                              <h4 className="text-[10px] font-black text-rider-muted uppercase tracking-widest mb-2 border-b border-rider-outline pb-2">Drop-off Coordinates</h4>
-                              <p className="text-sm text-rider-secondary font-medium leading-relaxed">
-                                {order.address}<br />
-                                <span className="text-rider-muted">{order.city}</span>
-                              </p>
-                            </div>
-
-                            {/* Routing Map Preview inside Expanded Intel */}
-                            <div className="border border-zinc-805 bg-rider-raised/50 rounded-xl p-4 space-y-3 border-rider-outline">
-                              <h4 className="text-[10px] font-black text-rider-muted uppercase tracking-widest border-b border-rider-outline pb-2">Leg Routing Radar Map</h4>
-                              <RouteMiniMap 
-                                shopLat={order.shop_lat} 
-                                shopLng={order.shop_lng} 
-                                customerLat={order.lat} 
-                                customerLng={order.lng} 
-                                riderLat={riderLat} 
-                                riderLng={riderLng} 
-                                isHighContrastMode={isHighContrastMode}
-                              />
-                              <div className="flex justify-between items-center text-[9px] text-rider-muted font-black uppercase tracking-widest mt-1">
-                                <span>Sectors Covered: Area Bravo</span>
-                                <span className="text-rider-muted font-mono">GPS Status: LOCK</span>
-                              </div>
-                            </div>
-                            
-                            <div className="bg-rider-raised/50 rounded-xl p-4 border border-rider-outline">
-                              <h4 className="text-[10px] font-black text-rider-muted uppercase tracking-widest mb-2 border-b border-rider-outline pb-2">Full Payload Request</h4>
-                              <ul className="space-y-2">
-                                {order.items && order.items.length > 0 ? order.items.map((it, i) => (
-                                  <li key={i} className="text-xs text-rider-secondary flex gap-2">
-                                    <span className="text-rider-action">-</span> {formatOrderItem(it)}
-                                  </li>
-                                )) : (
-                                  <li className="text-xs text-rider-secondary flex gap-2">
-                                    <span className="text-rider-action">-</span> {formatOrderItem(order.product_name) || 'Assorted Food Items'}
-                                  </li>
-                                )}
-                              </ul>
-                            </div>
-                            
-                            {/* Rider Notes & Gate Codes */}
-                            <div className="bg-rider-raised/50 rounded-xl p-4 border border-rider-outline">
-                              <h4 className="text-[10px] font-black text-rider-muted uppercase tracking-widest mb-2 border-b border-rider-outline pb-2">Rider Notes & Access</h4>
-                              <input 
-                                type="text"
-                                placeholder="e.g., Gate code 1234, Call on arrival"
-                                value={riderNotes[order.id] || ''}
-                                onChange={(e) => setRiderNotes(prev => ({ ...prev, [order.id]: e.target.value }))}
-                                className="w-full bg-black/60 border border-rider-control-border/50 rounded-lg p-2.5 text-xs text-white placeholder:text-rider-muted focus:outline-none focus:border-rider-action transition-colors"
-                              />
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-
-                    {/* Smart Unified CTA Action */}
-                    <div className="mt-4">
-                      <button
-                        id={`accept-dispatch-btn-${order.id}`}
-                        disabled={isLimitReached}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if ('vibrate' in navigator) navigator.vibrate([50]);
-                          if (isLimitReached) {
-                            toast.error('Active load limit reached (2/2 active deliveries max). Complete an active order first.');
-                          } else {
-                            if (instantAccept) {
-                              onAccept(order.id);
-                            } else {
-                              setConfirmId(order.id);
-                            }
-                          }
-                        }}
-                        className={cn(
-                          "w-full py-5 rounded-2xl text-[14px] font-black uppercase tracking-widest italic font-headline transition-all active:scale-95 flex items-center justify-center gap-3",
-                          isLimitReached 
-                            ? "bg-rider-surface text-red-500/70 border border-red-900/30 cursor-not-allowed"
-                            : "bg-rider-action hover:bg-rider-action-hover text-rider-action-ink border border-rider-action shadow-sm"
-                        )}
-                      >
-                        <Check size={22} strokeWidth={1.9} aria-hidden="true" />
-                        {isLimitReached ? "ACTIVE CAPACITY FULL (2/2)" : "ACCEPT DELIVERY MISSION"}
-                      </button>
-                    </div>
-                  </BentoCard>
-                </motion.div>
-              </motion.div>
-              );
-            })}
-          </AnimatePresence>
-        </div>
-      )}
-        </div> {/* FEED LIST COLUMN */}
-      </div> {/* GRID CONTAINER */}
-    </div>
-  );
-});
-
-const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, profile, isHighContrastMode, riderFix, gpsNow }: {
+const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, profile, isHighContrastMode, riderFix, gpsNow, readState, onRefresh }: {
   orders: DeliveryOrder[], 
   onUpdateStatus: (id: string, status: DeliveryStatus, deliveryProof?: string) => Promise<boolean>;
   onShowTracking?: (id: string) => void;
@@ -1263,6 +428,8 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
   isHighContrastMode?: boolean;
   riderFix: LocalRiderPosition | null;
   gpsNow: number;
+  readState: string;
+  onRefresh: ()=>Promise<void>;
 }) => {
   const [sheetOpen, setSheetOpen] = useState(false);
   const reduceMotion = useReducedMotion();
@@ -1271,16 +438,11 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
     setSheetOpen(false);
     requestAnimationFrame(() => document.getElementById('active-delivery-dock')?.focus());
   };
-  const [sortMethod, setSortMethod] = useState<'default' | 'optimized'>('default');
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [routeProgress, setRouteProgress] = useState(0);
-  const [activeEta, setActiveEta] = useState(0);
-  const [routeDistance, setRouteDistance] = useState(0);
   const [arrivedAtCustomer, setArrivedAtCustomer] = useState<Record<string, boolean>>({});
   const [arrivedAtMerchant, setArrivedAtMerchant] = useState<Record<string, boolean>>({});
 
-  const [isChatOpen, setIsChatOpen] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pinModalOrderId, setPinModalOrderId] = useState<string | null>(null);
   const handleCompleteDelivery = async (orderId: string, deliveryProof: string): Promise<boolean> => {
@@ -1298,77 +460,9 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
   };
 
 
-  const isVoiceSupported = 'webkitSpeechRecognition' in window || 'SpeechRecognition' in window;
-  const [isListening, setIsListening] = useState(false);
-
-  const startListening = () => {
-    const win = window as unknown as Record<string, unknown>;
-    const SR = (win.webkitSpeechRecognition || win.SpeechRecognition) as { 
-      new(): { 
-        lang: string; 
-        start: () => void; 
-        onresult: (event: { results: { [key: number]: { [key: number]: { transcript: string } } } }) => void;
-        onend: () => void;
-        onerror: () => void;
-      } 
-    };
-    
-    if (!SR) return;
-    
-    const recognition = new SR();
-    recognition.lang = 'en-US';
-    recognition.start();
-    setIsListening(true);
-    
-    recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript.toLowerCase();
-      console.log('Voice Command:', transcript);
-      
-      if (transcript.includes('pick up') || transcript.includes('picked up') || transcript.includes('arrived') || transcript.includes('merchant')) {
-        void onUpdateStatus(currentOrder.id, 'picked_up');
-      } else if (transcript.includes('delivered') || transcript.includes('complete') || transcript.includes('delivery') || transcript.includes('dropped off')) {
-        setPinModalOrderId(currentOrder.id);
-        setPinModalOpen(true);
-        toast.info("Voice: Delivery PIN or QR confirmation required");
-      } else if (transcript.includes('optimize') || transcript.includes('shortest') || transcript.includes('route')) {
-        optimizeRoute();
-        toast.success(`Voice: Route updated`, {
-          icon: <Zap className="w-4 h-4 text-rider-action" />,
-          description: "Sorted by known distance, not road routing."
-        });
-      } else if (transcript.includes('next') || transcript.includes('skip') || transcript.includes('forward')) {
-        setActiveIndex((prev) => (prev + 1) % displayOrders.length);
-        toast.info(`Voice: Next order`);
-      } else if (transcript.includes('map') || transcript.includes('view') || transcript.includes('driver')) {
-        toast.info('Use Navigate to open your preferred navigation app.');
-      }
-    };
-    
-    recognition.onend = () => setIsListening(false);
-    recognition.onerror = () => setIsListening(false);
-  };
-
-  const displayOrders = sortMethod === 'optimized' 
-    ? [...orders].sort((a, b) => (Number(a.distance_km) || 0) - (Number(b.distance_km) || 0))
-    : orders;
-
+  const displayOrders = orders;
   const currentOrder = displayOrders[activeIndex] || displayOrders[0];
-
-  const etaDisplay = '—';
-
-
   const isPickedUp = currentOrder?.delivery_status === 'picked_up' || currentOrder?.delivery_status === 'delivering';
-  const targetAddress = `${currentOrder?.address}, ${currentOrder?.city}`;
-
-  const optimizeRoute = () => {
-    setSortMethod('optimized');
-    setActiveIndex(0);
-    toast.success('Route updated', {
-      icon: <Zap className="w-4 h-4 text-rider-action" />,
-      description: 'Sorted by known distance, not a calculated route.'
-    });
-  };
-
   const buildNavigationUrl = (originLat: number, originLng: number, destLat: number, destLng: number, vehicleType: string) => {
     let travelMode = 'driving';
     if (vehicleType === 'Road' || vehicleType === 'MTB' || vehicleType === 'E-Bike') travelMode = 'bicycling';
@@ -1438,7 +532,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
       {/* One local navigation map; no automatic provider iframe. */}
       <div className="absolute inset-0 z-0 bg-rider-raised">
         {riderFix?
-          <AppMapBackground isOnline={true} activeOrder={currentOrder} onMapClick={toggleSheet} onProgressUpdate={setRouteProgress} onETAUpdate={setActiveEta} onDistanceUpdate={setRouteDistance} riderProfileLat={riderFix.latitude} riderProfileLng={riderFix.longitude} riderFix={riderFix} gpsNow={gpsNow} hideNavigationHUD={sheetOpen} highContrast={isHighContrastMode}/>
+          <AppMapBackground isOnline={true} activeOrder={currentOrder} onMapClick={toggleSheet} riderProfileLat={riderFix.latitude} riderProfileLng={riderFix.longitude} riderFix={riderFix} gpsNow={gpsNow} hideNavigationHUD={sheetOpen} highContrast={isHighContrastMode}/>
           :<div className="absolute inset-0 flex items-center justify-center text-rider-secondary text-sm">Device location unavailable</div>}
       </div>
 
@@ -1466,44 +560,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
         {/* Need Help & Close Grouped Buttons */}
         <div className="absolute right-3 md:right-6 top-20 z-[70] pointer-events-auto flex flex-col items-center gap-2 md:gap-3.5 max-h-[40vh] overflow-y-auto no-scrollbar py-2">
           <button type="button" onClick={(e)=>handleStartNav(e,localStorage.getItem('localeats_nav_pref')==='waze'?'waze':'google')} disabled={!riderGpsView(riderFix,gpsNow).usable} className="disabled:opacity-50 min-w-11 min-h-11 rounded-full bg-rider-action px-3 flex items-center justify-center gap-2 font-semibold text-sm text-rider-action-ink"><Navigation size={20} strokeWidth={1.9} aria-hidden="true"/>Navigate</button>
-          {sheetOpen && <>
-          <div className="flex flex-col items-center group cursor-pointer" onClick={(e) => { e.stopPropagation(); setIsChatOpen(true); }}>
-             <div className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-rider-action shadow-[0_0_15px_rgba(245,158,11,0.4)] flex items-center justify-center mb-0.5 md:mb-1 hover:brightness-110 active:scale-95 transition-all">
-                <MessageSquare className="w-4.5 h-4.5 md:w-5 md:h-5 text-black" />
-             </div>
-             <span className="text-[7px] md:text-[8px] font-black text-rider-action uppercase tracking-widest leading-none drop-shadow">CHAT</span>
-          </div>
 
-          {isPickedUp && (
-            <div className="flex flex-col items-center group cursor-pointer" onClick={(e) => { e.stopPropagation(); if(onShowTracking) onShowTracking(currentOrder.id); }}>
-               <div className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-emerald-600 shadow-[0_0_15px_rgba(16,185,129,0.5)] flex items-center justify-center mb-0.5 md:mb-1 hover:bg-emerald-500 active:scale-95 transition-all">
-                  <Radar className="w-4.5 h-4.5 md:w-5 md:h-5 text-white animate-spin-slow" />
-               </div>
-               <span className="text-[7px] md:text-[8px] font-black text-emerald-500 uppercase tracking-widest leading-none">SHARE</span>
-            </div>
-          )}
-
-          <div className="flex flex-col items-center group cursor-pointer" onClick={(e) => { e.stopPropagation(); optimizeRoute(); }}>
-             <div className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-rider-raised/80 backdrop-blur-xl border border-rider-action/40 flex items-center justify-center mb-0.5 md:mb-1 group-hover:bg-rider-action group-hover:text-black transition-all">
-                <Zap className="w-4.5 h-4.5 md:w-5 md:h-5 text-rider-action group-hover:text-black" />
-             </div>
-             <span className="text-[7px] md:text-[8px] font-black text-rider-action uppercase tracking-widest leading-none">SORT</span>
-          </div>
-
-          {isVoiceSupported && (
-            <div className="flex flex-col items-center group cursor-pointer" onClick={(e) => { e.stopPropagation(); startListening(); }}>
-               <div className={cn(
-                 "w-10 h-10 md:w-12 md:h-12 rounded-full border flex items-center justify-center mb-0.5 md:mb-1 transition-all",
-                 isListening ? "bg-red-500 border-red-400 animate-pulse" : "bg-black/80 backdrop-blur-xl border-white/10"
-               )}>
-                  {isListening ? <Mic className="w-4.5 h-4.5 md:w-5 md:h-5 text-white" /> : <MicOff className="w-4.5 h-4.5 md:w-5 md:h-5 text-white" />}
-               </div>
-               <span className={cn("text-[7px] md:text-[8px] font-black uppercase tracking-widest leading-none", isListening ? "text-red-500" : "text-white/40")}>
-                 {isListening ? 'LISTENING' : 'VOICE'}
-               </span>
-            </div>
-          )}
-          </>}
         </div>
       </div>
 
@@ -1532,170 +589,19 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
               <span className="flex items-center gap-1">Hide controls <ChevronDown size={14} aria-hidden="true"/></span>
             </button>
 
-          {/* Order Sequence & Controls */}
-          <div className="flex items-center justify-between gap-3">
-            <HorizontalScrollHint noPadding className="flex-1">
-              {displayOrders.map((o, idx) => (
-                <button
-                  key={o.id}
-                  onClick={() => setActiveIndex(idx)}
-                  className={cn(
-                    "px-3 py-1.5 rounded-lg text-[8px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5 border whitespace-nowrap",
-                    activeIndex === idx 
-                      ? "bg-rider-action text-rider-action-ink border-rider-action"
-                      : "bg-rider-raised text-rider-muted border-rider-outline"
-                  )}
-                >
-                  <div className={cn("w-1 h-1 rounded-full", activeIndex === idx ? "bg-black" : ((o.delivery_status === 'picked_up' || o.delivery_status === 'delivering') ? "bg-emerald-500" : "bg-zinc-600"))} />
-                  {o.delivery_status === 'picked_up' || o.delivery_status === 'delivering' ? 'DROP' : 'PICK'}
-                </button>
-              ))}
-            </HorizontalScrollHint>
-            
-            <button 
-              onClick={optimizeRoute}
-              className="text-[8px] font-black uppercase tracking-[0.2em] text-rider-action hover:text-white transition-colors bg-rider-surface px-3 py-1.5 rounded-lg border border-rider-outline shrink-0"
-              title="Automatically sort orders in the best sequence"
-            >
-              AUTO-SORT
-            </button>
+          {displayOrders.length > 1 && <div className="flex gap-2 flex-wrap">{displayOrders.map((o,idx)=><button key={o.id} type="button" aria-pressed={idx===activeIndex} className={cn("min-h-11 px-3 rounded-full border text-sm font-semibold",idx===activeIndex?"bg-rider-action text-rider-action-ink":"bg-rider-raised border-rider-outline")} onClick={()=>setActiveIndex(idx)}>#{o.id.slice(-4).toUpperCase()}</button>)}</div>}
+          <div>
+            <p className="text-xs font-semibold text-rider-action">{isPickedUp?'Delivery':'Pickup'}</p>
+            <h2 className="text-lg font-semibold text-white break-words">{isPickedUp?'Deliver to customer':currentOrder.restaurant_name || 'Merchant'}</h2>
+            <p className="text-sm text-rider-secondary">{currentOrder.delivery_status==='rider_assigned'?'Assigned by LocalEats':currentOrder.delivery_status==='picked_up'?'Pickup confirmed':'Delivery in progress'}</p>
           </div>
-
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex flex-col min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                <div className={cn("px-1 py-0.5 rounded text-[8px] font-black tracking-tighter uppercase bg-transparent shrink-0", isPickedUp ? "text-emerald-500" : "text-rider-action")}>
-                  • {isPickedUp ? 'DELIVERING' : 'HEADING TO PICK UP'}
-                </div>
-                {currentOrder.restaurant_name && (
-                  <div className="flex items-center gap-1.5 bg-rider-raised/60 border border-white/5 py-0.5 px-2 rounded-full shrink-0">
-                    <span className="text-[8px] font-black uppercase text-rider-secondary">{currentOrder.restaurant_name}</span>
-                    {(() => {
-                      const hb = getMerchantHeartbeatStatus(currentOrder.shop_updated_at);
-                      return (
-                        <div className="flex items-center gap-1">
-                          <span className={cn("w-1 h-1 rounded-full shrink-0", hb.dotColorClass)} />
-                          <span className={cn("text-[7.5px] font-bold uppercase tracking-wider font-sans", hb.colorClass)}>
-                            {hb.durationText}
-                          </span>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                )}
-              </div>
-              <h2 className="text-lg font-headline font-black italic text-white uppercase tracking-tight truncate leading-none">
-                {targetAddress || 'ADDRESS LOCK'}
-              </h2>
-              {routeDistance > 0 && (
-                <div className="flex items-center gap-2 mt-1">
-                  <Activity size={8} className="text-rider-action animate-pulse" />
-                  <span className="text-[8px] font-mono text-rider-muted uppercase">{(routeDistance / 1000).toFixed(1)} KM OUT</span>
-                </div>
-              )}
-            </div>
-            
-            <div 
-              className="text-right flex flex-col items-end cursor-pointer group active:scale-95 transition-transform"
-              onClick={(e) => { e.stopPropagation(); if(isVoiceSupported) startListening(); }}
-            >
-              <div className="flex items-center gap-1.5 mb-1">
-                <span className="text-[9px] font-black text-rider-muted uppercase tracking-widest italic">ETA</span>
-                {isListening && <Mic size={8} className="text-red-500 animate-pulse" />}
-              </div>
-              <p className={cn(
-                "text-xl font-headline font-black italic leading-none transition-colors px-3 py-1.5 bg-rider-raised border border-rider-outline rounded-xl",
-                isListening ? "text-red-500 border-red-500/20" : "text-rider-action"
-              )}>
-                {activeEta || etaDisplay}
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-
-            {/* Delivery Workflow Steps */}
-            <div className="bg-rider-surface/40 border border-white/5 rounded-xl p-3 flex flex-col gap-2.5">
-              <div className="flex items-center justify-between px-2">
-                <span className="text-[9px] font-black uppercase text-rider-muted tracking-widest">Delivery Progress Steps</span>
-                <span className="text-[9px] font-mono text-rider-action px-1.5 py-0.5 bg-rider-action/10 border border-rider-action/20 rounded uppercase">
-                  {!isPickedUp ? "Step 2/4: Pick Up Food Items" : (arrivedAtCustomer[currentOrder.id] ? "Step 4/4: Finalize Payment" : "Step 3/4: Hand Over Order")}
-                </span>
-              </div>
-              <div className="flex items-center justify-between relative px-4 py-2">
-                {/* Connecting Line */}
-                <div className="absolute left-8 right-8 top-1/2 -translate-y-1/2 h-0.5 bg-rider-hover z-0">
-                  <motion.div 
-                    className="h-full bg-rider-action"
-                    initial={{ width: "0%" }}
-                    animate={{ 
-                      width: !isPickedUp 
-                        ? "33%" 
-                        : (arrivedAtCustomer[currentOrder.id] ? "100%" : "66%") 
-                    }}
-                    transition={{ duration: 0.5 }}
-                  />
-                </div>
-                {/* Step Nodes */}
-                {[
-                  { label: "Claimed", done: true },
-                  { label: "Merchant", done: true, active: !isPickedUp },
-                  { label: "Customer", done: isPickedUp, active: isPickedUp && !arrivedAtCustomer[currentOrder.id] },
-                  { label: "Done", done: isPickedUp && arrivedAtCustomer[currentOrder.id], active: isPickedUp && arrivedAtCustomer[currentOrder.id] }
-                ].map((st, sidx) => (
-                  <div key={sidx} className="flex flex-col items-center gap-1 z-10 relative">
-                    <div className={cn(
-                      "w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold border transition-colors",
-                      st.active 
-                        ? "bg-rider-action text-rider-action-ink border-rider-action animate-pulse"
-                        : (st.done ? "bg-rider-action/20 text-rider-action border-rider-action/40" : "bg-rider-surface text-rider-muted border-zinc-900")
-                    )}>
-                      {sidx + 1}
-                    </div>
-                    <span className={cn(
-                      "text-[8px] font-black uppercase tracking-tight",
-                      st.active ? "text-white" : (st.done ? "text-rider-secondary" : "text-rider-muted")
-                    )}>{st.label}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Client Retention Comm-Link */}
-            {isPickedUp && (
-              <div className="bg-rider-raised/50 border border-emerald-500/10 rounded-xl p-3 flex flex-col gap-2 backdrop-blur-sm">
-                <div className="flex items-center gap-2 px-1">
-                  <MessageSquare className="w-4 h-4 text-rider-action" />
-                  <span className="text-[10px] font-black uppercase tracking-widest text-rider-positive font-sans">Real-Time Customer Link</span>
-                </div>
-                
-                <button
-                  onClick={() => setIsChatOpen(true)}
-                  className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-rider-action hover:bg-rider-action-hover text-zinc-950 font-black rounded-xl transition-all active:scale-95 text-xs uppercase tracking-wider cursor-pointer shadow-lg shadow-[#f59e0b]/20"
-                >
-                  <MessageSquare className="w-4 h-4" />
-                  Customer chat
-                </button>
-              </div>
-            )}
-
-            {!isPickedUp && <p className="mb-3 text-xs text-rider-secondary">Delay reporting is not available yet.</p>}
-
-            {isPickedUp && arrivedAtCustomer[currentOrder.id] && <p className="mt-2 text-xs text-rider-secondary">Photo proof is not enabled. Use the customer PIN or QR.</p>}
-
-            {/* Progress Bar */}
-            <div className="w-full h-0.5 bg-rider-raised rounded-full overflow-hidden relative">
-              <motion.div 
-                className="absolute left-0 top-0 bottom-0 bg-rider-action shadow-[0_0_10px_#f59e0b]"
-                initial={{ width: 0 }} 
-                animate={{ width: `${routeProgress}%` }} 
-                transition={{ duration: 1 }} 
-              />
-            </div>
-
-            <button 
+          {readState!=='ready'&&<div role="status" className="p-3 rounded-xl bg-rider-warning-bg text-rider-warning text-sm">Connection or delivery status is not verified. <button type="button" className="min-h-11 underline font-semibold" onClick={()=>void onRefresh()}>Refresh delivery</button></div>}
+          <RiderDeliveryDetails key={currentOrder.id} order={currentOrder} pickedUp={isPickedUp}/>
+          {isPickedUp&&onShowTracking&&<button type="button" className="min-h-11 text-sm text-rider-secondary underline" onClick={()=>onShowTracking(currentOrder.id)}>View tracking details</button>}
+          <div className="sticky bottom-0 bg-rider-surface pt-2">
+            <button disabled={readState!=='ready'}
               className={cn(
-                "w-full py-5 rounded-2xl text-[14px] font-black uppercase tracking-widest italic font-headline transition-all active:scale-95 flex items-center justify-center gap-3",
+                "disabled:opacity-50 w-full py-5 rounded-2xl text-[14px] font-black uppercase tracking-widest italic font-headline transition-all active:scale-95 flex items-center justify-center gap-3",
                 "bg-rider-action hover:bg-rider-action-hover text-rider-action-ink border border-rider-action shadow-sm"
               )}
               onClick={async () => {
@@ -1732,672 +638,11 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
       </AnimatePresence>
 
 
-      {currentOrder && (
-        <OrderChatModal
-          order={currentOrder}
-          isOpen={isChatOpen}
-          onClose={() => setIsChatOpen(false)}
-          currentRiderId={profile?.id}
-          currentRiderName={profile?.name}
-          isHighContrastMode={isHighContrastMode}
-        />
-      )}
-
-
   </div>
   );
 });
 
 
-
-
-
-const HistoryView = React.memo(({ history, isHighContrastMode }: { history: DeliveryOrder[], isHighContrastMode?: boolean }) => {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<'all' | 'completed' | 'cancelled'>('all');
-  const [period, setPeriod] = useState<'7d' | '30d' | 'all' | 'custom'>('7d');
-  const [customDateRange, setCustomDateRange] = useState({ start: '', end: '' });
-  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
-
-  const getStatsForOrder = useCallback((order: DeliveryOrder) => {
-    const fee = Number(order.delivery_fee || 0);
-    const multiplier = order.surge_multiplier || 1.0;
-    const isCompleted = order.status === 'completed' || order.delivery_status === 'delivered';
-    
-    // Derived values
-    const base = fee / multiplier;
-    const surge = fee - base;
-    const tip = isCompleted ? Math.max(12, Math.round((order.total_price || 120) * 0.12 * 10) / 10) : 0;
-    const total = fee + tip;
-    
-    return { base, surge, tip, total };
-  }, []);
-
-  const [initialNow] = useState(() => Date.now());
-
-  const filteredByPeriod = useMemo(() => {
-    const nowMs = initialNow;
-    
-    let startMs = 0;
-    let endMs = Number.MAX_SAFE_INTEGER;
-    
-    if (period === 'custom') {
-      if (customDateRange.start) {
-        startMs = new Date(customDateRange.start).getTime();
-      }
-      if (customDateRange.end) {
-        const d = new Date(customDateRange.end);
-        d.setHours(23, 59, 59, 999);
-        endMs = d.getTime();
-      }
-    }
-
-    return history.filter(order => {
-      const orderMs = new Date(order.updated_at).getTime();
-      
-      if (period === 'custom') {
-         return orderMs >= startMs && orderMs <= endMs;
-      }
-
-      const diffMs = nowMs - orderMs;
-      const diffDays = diffMs / (1000 * 60 * 60 * 24);
-      
-      if (period === '7d') return diffDays <= 7;
-      if (period === '30d') return diffDays <= 30;
-      return true;
-    });
-  }, [history, period, initialNow, customDateRange]);
-
-  const totals = useMemo(() => {
-    let baseTotal = 0;
-    let surgeTotal = 0;
-    let tipTotal = 0;
-    let totalEarned = 0;
-    let completedCount = 0;
-    let cancelledCount = 0;
-    
-    filteredByPeriod.forEach(order => {
-      const isCompleted = order.status === 'completed' || order.delivery_status === 'delivered';
-      const isCancelled = order.status === 'cancelled' || order.delivery_status === 'cancelled';
-      
-      if (isCompleted) {
-        const stats = getStatsForOrder(order);
-        baseTotal += stats.base;
-        surgeTotal += stats.surge;
-        tipTotal += stats.tip;
-        totalEarned += stats.total;
-        completedCount += 1;
-      } else if (isCancelled) {
-        cancelledCount += 1;
-      }
-    });
-    
-    return { baseTotal, surgeTotal, tipTotal, totalEarned, completedCount, cancelledCount };
-  }, [filteredByPeriod, getStatsForOrder]);
-
-  const filteredOrders = useMemo(() => {
-    return filteredByPeriod.filter(order => {
-      // Tab filter
-      const isCompleted = order.status === 'completed' || order.delivery_status === 'delivered';
-      const isCancelled = order.status === 'cancelled' || order.delivery_status === 'cancelled';
-      
-      if (activeTab === 'completed' && !isCompleted) return false;
-      if (activeTab === 'cancelled' && !isCancelled) return false;
-      
-      // Search Box filter
-      if (!searchQuery.trim()) return true;
-      const query = searchQuery.toLowerCase().trim();
-      const productStr = formatOrderItem(order.product_name).toLowerCase();
-      const itemsStr = (order.items || []).map(i => formatOrderItem(i).toLowerCase()).join(' ');
-      return (
-        order.restaurant_name?.toLowerCase().includes(query) ||
-        order.customer_name?.toLowerCase().includes(query) ||
-        order.address?.toLowerCase().includes(query) ||
-        order.id.toLowerCase().includes(query) ||
-        productStr.includes(query) ||
-        itemsStr.includes(query)
-      );
-    });
-  }, [filteredByPeriod, activeTab, searchQuery]);
-
-  // Chart data aligned to the filtered target duration
-  const chartData = useMemo(() => {
-    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const earningsByDay = new Array(7).fill(0);
-    const completedByDay = new Array(7).fill(0);
-    
-    filteredByPeriod.forEach(order => {
-      const isCompleted = order.status === 'completed' || order.delivery_status === 'delivered';
-      if (isCompleted) {
-        const date = new Date(order.updated_at);
-        const dayIndex = date.getDay();
-        const stats = getStatsForOrder(order);
-        earningsByDay[dayIndex] += stats.total;
-        completedByDay[dayIndex] += 1;
-      }
-    });
-
-    return days.map((name, i) => ({
-      name,
-      yield: Math.round(earningsByDay[i] * 100) / 100 || (i * 12 + 10), // Smooth mock fallback for aesthetic continuity
-      deliveries: completedByDay[i] // Real count data
-    }));
-  }, [filteredByPeriod, getStatsForOrder]);
-
-  const handleExportCSV = () => {
-    try {
-      const headers = "Date,Order ID,Restaurant,Customer,Items,Base Fee,Surge,Tip,Total Paid,Status\n";
-      const rows = filteredByPeriod.map(order => {
-        const stats = getStatsForOrder(order);
-        const dateStr = new Date(order.updated_at).toLocaleDateString();
-        const statusStr = order.status.toUpperCase();
-        const itemsClean = (order.items && order.items.length > 0
-          ? order.items.map(formatOrderItem)
-          : [formatOrderItem(order.product_name) || 'Delivery']
-        ).join(" | ").replace(/"/g, '""');
-        return `"${dateStr}","CODE-${order.id.slice(-4).toUpperCase()}","${(order.restaurant_name || '').replace(/"/g, '""')}","${(order.customer_name || '').replace(/"/g, '""')}","${itemsClean}",${stats.base.toFixed(2)},${stats.surge.toFixed(2)},${stats.tip.toFixed(2)},${stats.total.toFixed(2)},"${statusStr}"`;
-      }).join("\n");
-      
-      const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.setAttribute("href", url);
-      link.setAttribute("download", `localeats_earnings_export_${period}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      toast.success("Client Tax Ledger CSV Downloaded", {
-        description: `Exported ${filteredByPeriod.length} active records.`
-      });
-    } catch (e) {
-      const err = e as Error;
-      toast.error(`Export failed: ${err?.message || 'Unknown issue'}`);
-    }
-  };
-
-  return (
-    <div className="px-3 xs:px-4 sm:px-6 py-4 xs:py-6 space-y-6 pb-28 xs:pb-32 sm:pb-36 max-w-5xl mx-auto w-full">
-      <header className="pt-2 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <h2 className="text-xl xs:text-2xl sm:text-3xl md:text-4xl font-headline font-black italic uppercase tracking-tighter text-white mb-2">Activity Ledger</h2>
-          <div className="flex items-center gap-3">
-             <p className="text-[11px] text-rider-muted font-black uppercase tracking-[0.3em] flex items-center gap-2 italic">
-               Earnings Audit • Active Sector
-             </p>
-             <div className="p-1 bg-rider-raised border border-rider-outline rounded-md">
-                <div className="w-1 h-1 bg-green-500 rounded-full animate-pulse" />
-             </div>
-          </div>
-        </div>
-
-        {/* Time Period Filter Tabs */}
-        <div className="flex flex-col md:flex-row items-end md:items-center gap-3">
-          <div className="bg-rider-surface border border-rider-outline p-1 rounded-2xl flex items-center gap-1 self-start shrink-0">
-            {(['7d', '30d', 'all', 'custom'] as const).map(p => (
-              <button
-                key={p}
-                onClick={() => setPeriod(p)}
-                className={cn(
-                  "px-3.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all",
-                  period === p 
-                    ? "bg-rider-action text-black shadow-md font-bold"
-                    : "text-rider-muted hover:text-white"
-                )}
-              >
-                {p === '7d' ? 'Last 7 Days' : p === '30d' ? 'Last Month' : p === 'all' ? 'All Ledger' : 'Custom Dates'}
-              </button>
-            ))}
-          </div>
-          {period === 'custom' && (
-            <div className="flex items-center gap-2 bg-rider-surface border border-rider-outline p-1.5 rounded-2xl animate-in fade-in zoom-in-95 duration-200">
-              <input 
-                type="date" 
-                value={customDateRange.start}
-                onChange={e => setCustomDateRange(prev => ({ ...prev, start: e.target.value }))}
-                className="bg-black border border-rider-outline rounded-lg text-[10px] p-1.5 text-rider-secondary outline-none w-28 uppercase font-bold"
-              />
-              <span className="text-[10px] text-rider-muted font-bold uppercase">To</span>
-              <input 
-                type="date" 
-                value={customDateRange.end}
-                onChange={e => setCustomDateRange(prev => ({ ...prev, end: e.target.value }))}
-                className="bg-black border border-rider-outline rounded-lg text-[10px] p-1.5 text-rider-secondary outline-none w-28 uppercase font-bold"
-              />
-            </div>
-          )}
-        </div>
-      </header>
-
-      {/* Grid Summary Stats Row */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-        <div className="bg-rider-raised border border-rider-outline rounded-[1.5rem] p-5 flex flex-col justify-between">
-          <span className="text-[8px] font-black text-rider-muted uppercase tracking-widest block mb-2 font-sans">Aggregate Payout</span>
-          <div>
-            <span className="text-2xl font-headline font-black italic text-white">R{totals.totalEarned.toFixed(2)}</span>
-            <div className="flex items-center gap-1.5 mt-1 text-[8px] font-bold text-rider-action bg-rider-action/5 border border-rider-action/10 rounded-lg px-2 py-0.5 w-fit">
-              <TrendingUp className="w-2.5 h-2.5" /> Base + Surge + Tips
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-rider-raised border border-rider-outline rounded-[1.5rem] p-5 flex flex-col justify-between">
-          <span className="text-[8px] font-black text-rider-muted uppercase tracking-widest block mb-2 font-sans">Completed Deliveries</span>
-          <div>
-            <span className="text-2xl font-headline font-black italic text-rider-info">{totals.completedCount}</span>
-            <span className="text-[8px] text-rider-muted uppercase tracking-widest block mt-1 font-black">Secure Orders Delivered</span>
-          </div>
-        </div>
-
-        <div className="bg-rider-raised border border-rider-outline rounded-[1.5rem] p-5 flex flex-col justify-between">
-          <span className="text-[8px] font-black text-rider-muted uppercase tracking-widest block mb-2 font-sans">Cancelled Deliveries</span>
-          <div>
-            <span className="text-2xl font-headline font-black italic text-red-500">{totals.cancelledCount}</span>
-            <div className="flex items-center gap-1 text-[8px] font-black text-rider-muted uppercase tracking-wider mt-1">
-              Cancelled Orders
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Analytics Charts Area */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Yield Performance Area Chart */}
-        <BentoCard className="h-72 border-rider-outline/60 bg-rider-surface/20 p-6 flex flex-col" glow>
-          <div className="flex items-center justify-between mb-6 shrink-0">
-             <div className="flex flex-col text-left">
-               <span className="text-[10px] font-black text-rider-muted uppercase tracking-[0.2em]">Yield Performance Chart</span>
-               <span className="text-[8.5px] font-black uppercase text-rider-action tracking-widest mt-0.5">Earnings over active slots</span>
-             </div>
-             <Activity className="w-4 h-4 text-rider-action opacity-60" />
-          </div>
-          <div className="flex-1 w-full min-w-0 min-h-0">
-            <ResponsiveContainer width="99%" height="100%">
-              <AreaChart data={chartData}>
-                <defs>
-                  <linearGradient id="colorYield" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.45}/>
-                    <stop offset="95%" stopColor="#f59e0b" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#1b1b1f" strokeOpacity={0.4} />
-                <XAxis 
-                  dataKey="name" 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={{ fill: '#666', fontSize: 10, fontWeight: 'bold' }} 
-                />
-                <Tooltip 
-                  contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', borderRadius: '16px', fontSize: '10px' }}
-                  itemStyle={{ color: '#f59e0b', fontWeight: 'black' }}
-                />
-                <Area 
-                  type="monotone" 
-                  dataKey="yield" 
-                  stroke="#f59e0b" 
-                  strokeWidth={3}
-                  fillOpacity={1} 
-                  fill="url(#colorYield)" 
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </BentoCard>
-  
-        {/* Deliveries Performance Bar Chart */}
-        <BentoCard className="h-72 border-rider-outline/60 bg-rider-surface/20 p-6 flex flex-col" glow>
-          <div className="flex items-center justify-between mb-6 shrink-0">
-             <div className="flex flex-col text-left">
-               <span className="text-[10px] font-black text-rider-muted uppercase tracking-[0.2em]">Mission Velocity</span>
-               <span className="text-[8.5px] font-black uppercase text-blue-500 tracking-widest mt-0.5">Completed deliveries per day</span>
-             </div>
-             <Package className="w-4 h-4 text-blue-500 opacity-60" />
-          </div>
-          <div className="flex-1 w-full min-w-0 min-h-0">
-            <ResponsiveContainer width="99%" height="100%">
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#1b1b1f" strokeOpacity={0.4} />
-                <XAxis 
-                  dataKey="name" 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={{ fill: '#666', fontSize: 10, fontWeight: 'bold' }} 
-                />
-                <YAxis
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fill: '#666', fontSize: 10, fontWeight: 'bold' }}
-                  allowDecimals={false}
-                  width={30}
-                />
-                <Tooltip 
-                  cursor={{ fill: 'rgba(59, 130, 246, 0.1)' }}
-                  contentStyle={{ backgroundColor: '#09090b', border: '1px solid #27272a', borderRadius: '16px', fontSize: '10px' }}
-                  itemStyle={{ color: '#3b82f6', fontWeight: 'black' }}
-                />
-                <Bar 
-                  dataKey="deliveries" 
-                  fill="#3b82f6" 
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={40}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </BentoCard>
-
-        {/* Weekly Profitability Heatmap */}
-        <BentoCard className="h-72 border-rider-outline/60 bg-rider-surface/20 p-6 flex flex-col" glow>
-          <div className="flex items-center justify-between mb-6 shrink-0">
-             <div className="flex flex-col text-left">
-               <span className="text-[10px] font-black text-rider-muted uppercase tracking-[0.2em]">Profitability Heatmap</span>
-               <span className="text-[8.5px] font-black uppercase text-rider-positive tracking-widest mt-0.5">Most lucrative days</span>
-             </div>
-             <Calendar className="w-4 h-4 text-rider-positive opacity-60" />
-          </div>
-          <div className="flex-1 w-full min-w-0 min-h-0 flex flex-col justify-center gap-3">
-             <div className="flex justify-between items-end gap-1 px-2 h-full pb-4 pt-8">
-               {chartData.map((d) => {
-                 const maxYield = Math.max(...chartData.map(c => c.yield), 1);
-                 const intensity = d.yield / maxYield; // 0 to 1
-                 
-                 let bgClass = "bg-emerald-950";
-                 if (intensity > 0.8) bgClass = "bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.4)]";
-                 else if (intensity > 0.6) bgClass = "bg-emerald-500";
-                 else if (intensity > 0.4) bgClass = "bg-emerald-600";
-                 else if (intensity > 0.2) bgClass = "bg-emerald-800";
-                 
-                 return (
-                   <div key={d.name} className="flex flex-col items-center gap-2 group w-full relative">
-                     <div className="absolute -top-8 bg-rider-raised border border-rider-outline rounded px-2 py-1 text-[8px] font-black text-rider-positive uppercase opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10 pointer-events-none">
-                       R{d.yield}
-                     </div>
-                     <div 
-                       className={cn("w-full max-w-[28px] rounded-sm transition-all duration-500", bgClass)} 
-                       style={{ height: `${Math.max(20, intensity * 100)}%` }}
-                     />
-                     <span className="text-[9px] font-bold text-rider-muted uppercase">{d.name}</span>
-                   </div>
-                 );
-               })}
-             </div>
-             <div className="flex items-center justify-between px-4 mt-auto">
-               <span className="text-[8px] font-bold text-rider-muted uppercase tracking-widest">Less</span>
-               <div className="flex gap-1">
-                 <div className="w-3 h-3 rounded-sm bg-emerald-950" />
-                 <div className="w-3 h-3 rounded-sm bg-emerald-800" />
-                 <div className="w-3 h-3 rounded-sm bg-emerald-600" />
-                 <div className="w-3 h-3 rounded-sm bg-emerald-500" />
-                 <div className="w-3 h-3 rounded-sm bg-emerald-400" />
-               </div>
-               <span className="text-[8px] font-bold text-rider-muted uppercase tracking-widest">More</span>
-             </div>
-          </div>
-        </BentoCard>
-      </div>
-
-      {/* Live Search and Filters */}
-      <div className="space-y-4">
-        <div className="flex flex-col md:flex-row gap-4 items-center justify-between border-b border-zinc-900 pb-4">
-          
-          {/* Filters Switch Tabs */}
-          <HorizontalScrollHint noPadding className="w-full md:w-auto self-stretch md:self-auto shrink-0 bg-rider-surface border border-rider-outline rounded-2xl p-1">
-            {(['all', 'completed', 'cancelled'] as const).map(tab => (
-              <button
-                key={tab}
-                onClick={() => {
-                  setActiveTab(tab);
-                  setExpandedOrderId(null);
-                }}
-                className={cn(
-                  "px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap flex items-center gap-1.5",
-                  activeTab === tab 
-                    ? "bg-rider-raised text-rider-action border border-rider-outline shadow"
-                    : "text-rider-muted hover:text-white"
-                )}
-              >
-                {tab === 'all' && 'All Log Entries'}
-                {tab === 'completed' && '✅ Secure Deliveries'}
-                {tab === 'cancelled' && '❌ Cancelled'}
-              </button>
-            ))}
-          </HorizontalScrollHint>
-
-          <div className="flex items-center gap-3 w-full md:w-auto self-stretch md:self-auto shrink-0 md:justify-end">
-            {/* Search inputs */}
-            <div className="relative flex-1 md:w-64 max-w-md bg-rider-surface rounded-2xl border border-rider-outline flex items-center px-3.5 h-11 shrink-0">
-              <Search className="w-4 h-4 text-rider-muted mr-2.5 shrink-0" />
-              <input 
-                type="text" 
-                value={searchQuery}
-                onChange={e => {
-                  setSearchQuery(e.target.value);
-                  setExpandedOrderId(null);
-                }}
-                placeholder="Search restaurant, product, area..."
-                className="bg-transparent border-none text-xs text-white placeholder-zinc-700 outline-none w-full font-sans"
-              />
-              {searchQuery && (
-                <button onClick={() => setSearchQuery('')} className="text-rider-muted hover:text-white">
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* CSV Statement Export Action */}
-            <button
-              onClick={handleExportCSV}
-              className="px-4 h-11 bg-rider-surface border border-rider-outline hover:bg-rider-hover hover:text-white text-rider-secondary rounded-2xl active:scale-95 transition-all w-fit shrink-0 flex items-center justify-center gap-2 font-mono text-[10px] uppercase font-black tracking-widest leading-none shadow-md group"
-              title="Export Account Statement Ledger CSV"
-            >
-              <Download className="w-4 h-4 text-rider-action group-hover:scale-110 transition-transform" />
-              <span className="hidden sm:inline">Export Statement</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Detailed Orders Accordion Ledger list */}
-        {filteredOrders.length === 0 ? (
-          <div className="py-24 text-center text-zinc-650 flex flex-col items-center justify-center">
-             <SlidersHorizontal className="w-10 h-10 mb-3 text-zinc-800" />
-             <p className="text-[10px] font-black uppercase tracking-widest mb-1 font-sans">Cleared Search Field</p>
-             <p className="text-[11px] max-w-[240px] leading-relaxed font-sans mt-1">No matches in your active sector directory. Try broadening the queries.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3.5">
-            {filteredOrders.map((item, i) => {
-              const stats = getStatsForOrder(item);
-              const isExpanded = expandedOrderId === item.id;
-              const isCompleted = item.status === 'completed' || item.delivery_status === 'delivered';
-              const isCancelled = item.status === 'cancelled' || item.delivery_status === 'cancelled';
-              const customItemsList = normalizeOrderItems(
-                item.items,
-                item.product_name || "Artisan Burgers & Golden Fries"
-              );
-
-              return (
-                <motion.div 
-                  key={item.id}
-                  initial={{ opacity: 0, y: 12, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.2, delay: Math.min(10, i) * 0.04 }}
-                  className="w-full text-left"
-                >
-                  <BentoCard 
-                    className={cn(
-                      "p-4 bg-rider-raised/10 border-rider-outline hover:border-rider-control-border transition-all cursor-pointer select-none",
-                      isExpanded ? "ring-2 ring-amber-500/20 border-rider-control-border bg-rider-raised/40" : ""
-                    )}
-                    onClick={() => {
-                      setExpandedOrderId(isExpanded ? null : item.id);
-                      if (navigator.vibrate) navigator.vibrate(15);
-                    }}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-start gap-4 flex-1 min-w-0 mr-4">
-                        <div className={cn(
-                          "p-2.5 rounded-2xl shrink-0 mt-0.5 border shadow-sm",
-                          isCompleted ? "bg-emerald-950/25 border-emerald-900/40 text-rider-positive" :
-                          isCancelled ? "bg-red-950/25 border-red-900/40 text-red-400" :
-                          "bg-amber-950/25 border-amber-900/40 text-rider-action"
-                        )}>
-                          {isCompleted ? <CheckCircle className="w-4 h-4" /> : 
-                           isCancelled ? <X className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
-                        </div>
-                        
-                        <div className="flex-1 min-w-0 space-y-0.5">
-                          <span className="text-[9px] font-mono text-rider-muted block font-black uppercase tracking-wider">
-                            {new Date(item.updated_at).toLocaleDateString()} • {new Date(item.updated_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                          </span>
-                          <h4 className="text-sm font-black italic text-white uppercase truncate w-full flex items-center gap-1.5 tracking-tight">
-                            {item.restaurant_name || 'Resto Pilot'}
-                            {item.surge_multiplier && item.surge_multiplier > 1.0 && (
-                              <span className="px-1.5 py-0.5 bg-amber-500/10 text-rider-action text-[8px] font-black rounded font-mono">
-                                x{item.surge_multiplier} Surge
-                              </span>
-                            )}
-                          </h4>
-                          <p className="text-[9.5px] text-rider-muted font-mono truncate w-full">{item.address}, {item.city}</p>
-                        </div>
-                      </div>
-
-                      {/* Right edge: Cash summary */}
-                      <div className="text-right flex flex-col justify-center shrink-0">
-                        <span className={cn(
-                          "text-base font-headline font-black italic",
-                          isCompleted ? "text-rider-positive" : isCancelled ? "text-rider-muted line-through" : "text-rider-action"
-                        )}>
-                          R{stats.total.toFixed(2)}
-                        </span>
-                        <div className="flex items-center gap-1 justify-end mt-0.5">
-                           <span className="text-[8px] text-zinc-650 font-mono tracking-widest">CODE-{item.id.slice(-4).toUpperCase()}</span>
-                           {isExpanded ? <ChevronUp className="w-3 h-3 text-rider-muted" /> : <ChevronDown className="w-3 h-3 text-rider-muted" />}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Expandable client accordion drawer details solved! */}
-                    <AnimatePresence>
-                      {isExpanded && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="overflow-hidden border-t border-zinc-950/60 mt-4 pt-4 text-left space-y-4 cursor-default"
-                          onClick={e => e.stopPropagation()} // Avoid triggering collapse when clicking inner elements
-                        >
-                          {/* Financial Detail Breakdown widget */}
-                          <div className="grid grid-cols-2 bg-black/40 border border-zinc-900 rounded-2xl p-4 gap-4">
-                            <div className="space-y-2">
-                              <span className="text-[8.5px] font-black uppercase text-rider-muted tracking-widest block font-sans">Payout Ledger</span>
-                              <div className="space-y-1.5 text-[10.5px] font-mono leading-none">
-                                <div className="flex justify-between text-rider-secondary">
-                                   <span>Base Pilot:</span>
-                                   <span>R{stats.base.toFixed(2)}</span>
-                                </div>
-                                <div className="flex justify-between text-rider-secondary">
-                                   <span>Surge Premium:</span>
-                                   <span className="text-rider-action">+R{stats.surge.toFixed(2)}</span>
-                                </div>
-                                <div className="flex justify-between text-rider-secondary">
-                                   <span>Customer Tip:</span>
-                                   <span className="text-rider-positive">+R{stats.tip.toFixed(2)}</span>
-                                </div>
-                                <div className="border-t border-rider-outline pt-1.5 flex justify-between font-black text-white text-[11px]">
-                                   <span>Total Lock-In:</span>
-                                   <span className="text-rider-positive">R{stats.total.toFixed(2)}</span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="space-y-1 text-[10px] text-rider-secondary font-sans border-l border-zinc-900 pl-4 flex flex-col justify-between">
-                              <div className="space-y-1">
-                                <span className="text-[8.5px] font-black uppercase text-rider-muted tracking-widest block font-sans">Recipient Profile</span>
-                                <p className="font-bold text-white truncate">{item.customer_name || 'Customer'}</p>
-                                <p className="text-[9px] text-rider-muted font-mono truncate">{item.phone ? 'On record' : 'Unavailable'}</p>
-                              </div>
-                              
-                              <div className="flex gap-1.5 mt-2">
-
-                                {item.merchant_rating && (
-                                  <div className="flex items-center gap-1 bg-rider-raised border border-zinc-805 rounded-lg px-2 text-[8px] text-rider-secondary font-bold uppercase">
-                                    ⭐ {item.merchant_rating} / 5
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Order Items Checklist */}
-                          <div className="space-y-2 text-left">
-                            <span className="text-[8.5px] font-black uppercase text-rider-muted tracking-widest block font-sans">Order Items Pack List</span>
-                            <div className="flex flex-wrap gap-1.5">
-                              {customItemsList.map((itm, index) => (
-                                <span 
-                                  key={index}
-                                  className="px-3 py-1.5 bg-rider-surface/80 border border-rider-outline text-zinc-350 text-[10px] font-black uppercase tracking-wider rounded-xl font-mono shadow-sm flex items-center gap-1.5"
-                                >
-                                  🎯 {formatOrderItem(itm)}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-
-                          {/* Proof of Delivery Validation and Location Maps */}
-                          <div className="space-y-2 text-left">
-                            <span className="text-[8.5px] font-black uppercase text-rider-muted tracking-widest block font-sans border-b border-zinc-900 pb-1 w-full">GPS Track Logs</span>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                              {/* Route Map routing */}
-                              <div className="h-44 rounded-[1.5rem] border border-rider-outline overflow-hidden relative">
-                                <HistoryMap order={item} highContrast={isHighContrastMode} />
-                              </div>
-
-                              {/* Dropoff visual signature verification */}
-                              <div className="h-44 rounded-[1.5rem] border border-rider-outline bg-black/60 relative overflow-hidden flex flex-col justify-between p-3.5 select-none">
-                                <span className="absolute top-2.5 right-2 text-zinc-650 text-[7px] font-mono tracking-widest font-black uppercase">VISUAL ATTESTATION</span>
-                                <div className="w-full flex-1 flex items-center justify-center p-2">
-                                  {item.dropoff_photo_ref ? (
-                                    <img 
-                                      src={item.dropoff_photo_ref} 
-                                      className="w-full h-full object-cover rounded-xl" 
-                                      alt="Proof of Delivery Dropoff Anchor" 
-                                      referrerPolicy="no-referrer"
-                                    />
-                                  ) : (
-                                    <div className="text-center space-y-2">
-                                      <div className="w-12 h-12 bg-rider-raised border border-rider-outline rounded-2xl flex items-center justify-center mx-auto shadow-inner text-rider-action">
-                                        📦
-                                      </div>
-                                      <span className="text-[9px] font-black uppercase text-rider-muted tracking-wider block font-sans">Contactless visual signature saved</span>
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="flex items-center justify-between text-[8px] font-mono text-rider-muted border-t border-zinc-950 pt-2 shrink-0">
-                                   <span>DISTANCE: {formatRiderDistance(item.distance_km)}</span>
-                                   <span>STATUS: SECURE ORDER DELIVERED</span>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                          
-                          {/* Inner Feedback text banner */}
-                          {item.merchant_feedback && (
-                            <div className="p-3.5 bg-rider-action/5 border-l-2 border-rider-action rounded-r-xl text-[11px] text-rider-secondary italic font-sans">
-                              "User Rating Remark: {item.merchant_feedback}"
-                            </div>
-                          )}
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </BentoCard>
-                </motion.div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-});
 
 
 
@@ -3874,20 +2119,6 @@ export function App() {
   }, []);
 
   const [isEcoMode, setIsEcoMode] = useState(() => localStorage.getItem('localeats_eco') === 'true');
-  const [weather] = useState<WeatherData | null>(() => {
-    try {
-      const cached = localStorage.getItem('localeats_cached_weather');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Date.now() - parsed.timestamp < 3600000) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn("Storage check failed", err);
-    }
-    return null;
-  });
   const [isHighContrastMode, setIsHighContrastMode] = useState(() => localStorage.getItem('localeats_contrast') === 'true');
   const [notificationTitle, setNotificationTitle] = useState(() => localStorage.getItem('localeats_noti_title') || 'New Order');
   const [notificationBody, setNotificationBody] = useState(() => localStorage.getItem('localeats_noti_body') || 'A new order is available in your area.');
@@ -4012,7 +2243,11 @@ export function App() {
   }, [activeOrders]);
 
   const [history, setHistory] = useState<DeliveryOrder[]>([]);
-  const [surgeMultiplier, setSurgeMultiplier] = useState(1.0);
+  const [activeReadState,setActiveReadState]=useState<'idle'|'ready'|'unavailable'>('idle');
+  const [historyReadState,setHistoryReadState]=useState<'idle'|'ready'|'unavailable'>('idle');
+  const claimPending=useRef(false);
+  const mutationPending=useRef(false);
+  const deliveryEpoch=useRef(0);
   const [isOffline, setIsOffline] = useState(!navigator.onLine);
   const [availabilityConfirmed, setAvailabilityConfirmed] = useState(false);
   const [offerReadState, setOfferReadState] = useState<'idle'|'loading'|'ready'|'unavailable'>('idle');
@@ -4027,6 +2262,7 @@ export function App() {
       prevAvailableOrderIdsRef.current = [];
       return;
     }
+    if (activeOrders.length > 0 || view === 'move') { toast.dismiss(offerToastId); return; }
     if (offerReadState !== 'ready') return;
     const ids = availableOrders.filter(o => o.delivery_status === 'finding_rider').map(o => o.id);
     const hasNew = ids.some(id => !prevAvailableOrderIdsRef.current.includes(id));
@@ -4042,7 +2278,7 @@ export function App() {
         action: { label: 'VIEW', onClick: () => setView('feed') },
       });
     }
-  }, [availableOrders, offerReadState, isOffline, availabilityConfirmed, availabilityUpdating, profile?.is_online, profile?.verification_status, notificationTitle, notificationBody]);
+  }, [activeOrders.length, view, availableOrders, offerReadState, isOffline, availabilityConfirmed, availabilityUpdating, profile?.is_online, profile?.verification_status, notificationTitle, notificationBody]);
 
 
   // Network Detection
@@ -4054,7 +2290,7 @@ export function App() {
     const handleOffline = () => {
       setIsOffline(true);
       setAvailabilityConfirmed(false);
-      setOfferReadState('idle');
+      setOfferReadState('idle');setActiveReadState('unavailable');setHistoryReadState('unavailable');
       readGate.current.reset();
     };
     window.addEventListener('online', handleOnline);
@@ -4164,13 +2400,11 @@ export function App() {
       const confirmedOrders = result.data.map((order) => ({
         ...riderOrderForView(order),
         shop_id: String(order.shop_id),
-        total_price: Number(order.total_price),
-        delivery_fee: Number(order.delivery_fee),
       })) as unknown as DeliveryOrder[];
 
       setOfferReadState('ready');
       setAvailableOrders(confirmedOrders);
-      setSurgeMultiplier(1);
+
     } catch (error) {
       if (gate.current(ticket)) { setOfferReadState('unavailable'); setAvailableOrders([]); console.warn('Rider connection refresh failed:', getErrorMessage(error)); }
     } finally {
@@ -4181,7 +2415,6 @@ export function App() {
     riderIsOnline,
     riderVerification,
     setAvailableOrders,
-    setSurgeMultiplier,
   ]);
 
   const clearCacheAndRefreshOrders = useCallback(async () => {
@@ -4200,17 +2433,22 @@ export function App() {
     const gate = readGate.current;
     const ticket = gate.begin('orders');
     if (!ticket) return;
+    const epoch=deliveryEpoch.current;
     try {
       const [activeResult, historyResult] = await Promise.all([
         fetchRiderDeliveries('active'),
         includeHistory ? fetchRiderDeliveries('history') : Promise.resolve(null),
       ]);
-      if (!gate.current(ticket)) return;
+      if (!gate.current(ticket)||epoch!==deliveryEpoch.current||claimPending.current||mutationPending.current) return;
+      if(mustClearRiderReads(activeResult.error?.code)||mustClearRiderReads(historyResult?.error?.code)){
+        setActiveOrders([]);setHistory([]);setActiveReadState('unavailable');setHistoryReadState('unavailable');return;
+      }
 
       if (!activeResult.success || !activeResult.data) {
-        setActiveOrders([]);
+        setActiveReadState('unavailable');
         console.warn('Authoritative active deliveries unavailable:', activeResult.error?.message);
       } else {
+        setActiveReadState('ready');
         setActiveOrders(activeResult.data.map((order) => ({
           ...riderOrderForView(order),
           restaurant_name: String(order.restaurant_name || 'Local Merchant'),
@@ -4219,16 +2457,16 @@ export function App() {
 
       if (!historyResult) return;
       if (!historyResult.success || !historyResult.data) {
-        setHistory([]);
+        setHistoryReadState('unavailable');
         console.warn('Authoritative delivery history unavailable:', historyResult.error?.message);
         return;
       }
+      setHistoryReadState('ready');
       setHistory(historyResult.data.map((order) => ({
-        ...riderOrderForView(order),
-        restaurant_name: String(order.restaurant_name || 'Local Merchant'),
+        ...ledgerOrderForView(order),
       })) as unknown as DeliveryOrder[]);
     } catch (error) {
-      if (gate.current(ticket)) { setActiveOrders([]); if (includeHistory) setHistory([]); console.warn('Authoritative rider delivery refresh failed:', getErrorMessage(error)); }
+      if (gate.current(ticket)) { setActiveReadState('unavailable'); if (includeHistory) setHistoryReadState('unavailable'); console.warn('Authoritative rider delivery refresh failed:', getErrorMessage(error)); }
     } finally { gate.end(ticket); }
   }, [user, setActiveOrders, setHistory]);
 
@@ -4348,7 +2586,7 @@ export function App() {
           setProfile(null);
           setLocalGps(null);
           setWorkingAreaSelection(null);
-          setOfferReadState('idle');
+          setOfferReadState('idle');setActiveReadState('idle');setHistoryReadState('idle');
           setProfileMissing(false);
           setProfileLoadError(null);
           setConnections([]);
@@ -4381,7 +2619,7 @@ export function App() {
         setConnections([]);
         setAvailableOrders([]);
         setActiveOrders([]);
-        setHistory([]);
+        setHistory([]);setActiveReadState('idle');setHistoryReadState('idle');
             setLoading(false);
         clearTimeout(bootTimeout);
       });
@@ -4417,10 +2655,10 @@ export function App() {
   }, [user, fetchConnectionsAndOrders]);
 
   useEffect(() => {
-    if (!user) return;
-    const timer = setTimeout(() => { void fetchActiveOrdersAndHistory(view === 'log'); warnAboutLegacyOrderQueue(); }, 0);
+    if (!user || isOffline) return;
+    const timer = setTimeout(() => { void fetchActiveOrdersAndHistory(view === 'log' || view==='dash'); warnAboutLegacyOrderQueue(); }, 0);
     return () => clearTimeout(timer);
-  }, [user, fetchActiveOrdersAndHistory, view === 'log', warnAboutLegacyOrderQueue]);
+  }, [user, isOffline, fetchActiveOrdersAndHistory, view, warnAboutLegacyOrderQueue]);
 
   useEffect(() => {
     if (!user) return;
@@ -4466,7 +2704,7 @@ export function App() {
     status: DeliveryStatus,
     deliveryProof?: string,
   ): Promise<boolean> => {
-    if (!profile || !user) return false;
+    if (!profile || profile.verification_status!=='approved' || !user || activeReadState!=='ready' || mutationPending.current || claimPending.current) return false;
     const orderToUpdate = activeOrders.find(o => o.id === orderId);
     if (!orderToUpdate) return false;
     if (!navigator.onLine) {
@@ -4478,6 +2716,8 @@ export function App() {
       return false;
     }
 
+    mutationPending.current=true;deliveryEpoch.current++;
+    try {
     const mutationGeneration = readGate.current.generation();
     const toastId = toast.loading('Confirming delivery state with LocalEats…');
     let result;
@@ -4499,13 +2739,15 @@ export function App() {
     if (!currentSession(user.id, mutationGeneration)) { toast.dismiss(toastId); return false; }
     const confirmedOrder = result.data?.order ? riderOrderForView(result.data.order) as unknown as DeliveryOrder : undefined;
     if (!result.success || !confirmedOrder?.id) {
+      setActiveReadState('unavailable');
+      if(mustClearRiderReads(result.error?.code)){setActiveOrders([]);setHistory([]);setHistoryReadState('unavailable');}
       toast.error(result.error?.message || 'The server did not confirm this delivery change.', { id: toastId });
       return false;
     }
 
     if (status === 'delivered') {
       setActiveOrders(prev => prev.filter(order => order.id !== orderId));
-      setHistory(prev => [confirmedOrder, ...prev.filter(order => order.id !== orderId)]);
+      setHistory(prev => [ledgerOrderForView(confirmedOrder as unknown as Record<string,unknown>) as unknown as DeliveryOrder, ...prev.filter(order => order.id !== orderId)]);
       const earnings = 'earnings_awarded' in (result.data ?? {})
         ? Number((result.data as { earnings_awarded?: number }).earnings_awarded ?? 0)
         : 0;
@@ -4518,76 +2760,8 @@ export function App() {
       toast.success(status === 'picked_up' ? 'Pickup confirmed by the server.' : 'Delivery started and was confirmed by the server.', { id: toastId });
     }
     return true;
-  }, [activeOrders, profile, setActiveOrders, setHistory, user]);
-
-  const [isListening, setIsListening] = useState(false);
-
-  const startListening = useCallback(() => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      toast.error('Voice commands are not supported on this device.');
-      return;
-    }
-
-    const recognition = new SpeechRecognition();
-    recognition.lang = 'en-ZA';
-    recognition.continuous = false;
-    recognition.interimResults = false;
-
-    recognition.onstart = () => {
-      setIsListening(true);
-      toast.info('Voice listening', {
-        description: "Say 'picked up' or 'delivered'...",
-        icon: <Mic className="w-5 h-5 text-rider-action" />
-      });
-    };
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    recognition.onresult = (event: any) => {
-      const transcript = event.results[0][0].transcript.toLowerCase();
-      console.log('VOICE DISCOVERY:', transcript);
-
-      let handled = false;
-      const currentOrder = activeOrders[0]; 
-
-      if (currentOrder) {
-        if (transcript.includes('picked up') || transcript.includes('collected')) {
-          void handleUpdateStatus(currentOrder.id, 'picked_up');
-          handled = true;
-        } else if (transcript.includes('delivered') || transcript.includes('completed')) {
-          toast.info('Use the delivery confirmation button and enter the customer PIN or scan their QR code.');
-          handled = true;
-        }
-      }
-
-      if (!handled) {
-        toast.error(`Command not recognized: "${transcript}"`, { description: 'Try saying "picked up" or "delivered".' });
-      }
-    };
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    recognition.onerror = (event: any) => {
-      setIsListening(false);
-      console.error('Voice Error:', event.error);
-      if (event.error === 'not-allowed') {
-        toast.warning('Microphone permission required', {
-          description: "Enable mic permissions in browser settings, or click 'Open in new tab' at top-right to authorize voice commands.",
-          duration: 8000
-        });
-      } else if (event.error === 'no-speech') {
-        toast.info('No speech detected. Speak clearly into your mic.');
-      } else {
-        toast.error(`Voice error: ${event.error || 'Connection issues'}. Use screen buttons or toggle permissions.`);
-      }
-    };
-
-    recognition.onend = () => {
-      setIsListening(false);
-    };
-
-    recognition.start();
-  }, [activeOrders, handleUpdateStatus]);
+    } finally { deliveryEpoch.current++;mutationPending.current=false; }
+  }, [activeReadState,activeOrders, profile, setActiveOrders, setHistory, user,currentSession]);
 
   const confirmOnlineToggle = useCallback(async () => {
     if (!profile || !user || !navigator.onLine || !availabilityConfirmed || availabilityPending.current) return;
@@ -4663,24 +2837,28 @@ export function App() {
     setShowOnboarding(false);
   };
 
-  const handleOrderAccept = async (orderId: string) => {
-    if (!profile || !user || !availabilityConfirmed || !profile.is_online || profile.verification_status !== 'approved' || availabilityPending.current) { toast.error('Confirm your availability before accepting an order.'); return; }
+  const handleOrderAccept = async (orderId: string):Promise<boolean> => {
+    if(claimPending.current || mutationPending.current || offerReadState!=='ready' || !visibleAvailableOrders.some(o=>o.id===orderId))return false;
+    if (!profile || !user || !availabilityConfirmed || !profile.is_online || profile.verification_status !== 'approved' || availabilityPending.current) { toast.error('Confirm your availability before accepting an order.'); return false; }
 
     if (activeOrders.length >= 2) {
       toast.error("Active load limit reached. Complete an active delivery first.");
-      return;
+      return false;
     }
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       toast.error("You must be online to claim a delivery.");
-      return;
+      return false;
     }
 
+    claimPending.current=true;deliveryEpoch.current++;
+    try {
     const generation = readGate.current.generation();
     const result = await claimDeliveryMission({ order_id: orderId });
-    if (!currentSession(user.id, generation)) return;
+    if (!currentSession(user.id, generation)) return false;
     if (!result.success || !result.data?.order) {
+      setOfferReadState('unavailable');
       toast.error(result.error?.message || "This delivery could not be claimed.");
-      return;
+      return false;
     }
 
     const confirmedOrder = riderOrderForView(result.data.order) as unknown as DeliveryOrder;
@@ -4691,7 +2869,10 @@ export function App() {
     ]);
     if ("vibrate" in navigator) navigator.vibrate([100, 50, 100]);
     toast.success("Delivery claimed", { duration: 1800, id: "rider-claim-confirmed" });
+    setActiveReadState('ready');
     setView("move");
+    return true;
+    } finally { deliveryEpoch.current++;claimPending.current=false; }
   };
 
   const handlePair = async (code: string) => {
@@ -5013,30 +3194,13 @@ export function App() {
             className={cn("pointer-events-auto",activePresentation.fullMap&&"absolute inset-0 w-full h-full")}
           >
             {view === 'dash' && (
-              <Dashboard profile={profile} todayEarnings={history.filter(o=>isTodayLocal(o.updated_at)).reduce((sum,o)=>sum+Number(o.delivery_fee||0),0)} totalDeliveries={profile.total_deliveries} history={history}
+              <Dashboard profile={profile} todayEarnings={historyReadState==='ready'&&!isOffline?(()=>{const ledger=riderFeeSummary(history.filter(o=>isTodayLocal(o.updated_at)));return ledger.missingFees?null:ledger.knownFees;})():null} totalDeliveries={profile.total_deliveries} history={history}
                 onToggleOnline={toggleOnline} setView={setView} connectionCount={approvedConnectionCount} availability={consoleState} refreshing={verificationRefreshing} onRefreshAvailability={()=>void refreshVerification()} activeCount={activeOrders.length} availableCount={visibleAvailableOrders.length} offerReadState={offerReadState}
                 workingArea={workingArea} map={gpsView.usable && canShowRiderHomeMap(consoleState,localGps?.latitude,localGps?.longitude) ? <AppMapBackground isOnline={true} isVisible={true} riderProfileLat={localGps?.latitude} riderProfileLng={localGps?.longitude} riderFix={localGps} gpsNow={now} highContrast={isHighContrastMode}/> : null}/>
             )}
             {view === 'feed' && (
               <div className="space-y-6">
-                <OrdersFeed 
-                  orders={consoleState==='online' && offerReadState==='ready' ? visibleAvailableOrders : []}
-                  activeOrders={activeOrders}
-                  connections={connections}
-                  now={now}
-                  setView={setView}
-                  onAccept={handleOrderAccept} 
-                  isOnline={consoleState==='online'} offerReadState={offerReadState}
-                  surgeMultiplier={surgeMultiplier} 
-                  onRefresh={fetchConnectionsAndOrders}
-                  activeOrdersCount={activeOrders.length}
-                  riderName={profile?.name}
-                  vehicleType={profile?.vehicle_type}
-                  riderLat={gpsView.usable?localGps?.latitude:undefined}
-                  riderLng={gpsView.usable?localGps?.longitude:undefined}
-                  isHighContrastMode={isHighContrastMode}
-                  weather={weather}
-                />
+                <RiderOffers orders={consoleState==='online' && offerReadState==='ready' ? visibleAvailableOrders : []} connections={connections} now={now} setView={setView} onAccept={handleOrderAccept} isOnline={consoleState==='online'} offerReadState={offerReadState} onRefresh={fetchConnectionsAndOrders} activeCount={activeOrders.length}/>
               </div>
             )}
             {view === 'move' && (
@@ -5054,7 +3218,8 @@ export function App() {
                     </button>
                   </div>
                   <ActiveMissionView 
-                    orders={activeOrders} 
+                    orders={activeOrders.map(order=>({...order,restaurant_name:merchantNameForOrder(order,connections)}))}
+                    readState={isOffline?'unavailable':activeReadState} onRefresh={()=>fetchActiveOrdersAndHistory(false)}
                     onUpdateStatus={handleUpdateStatus} 
                     onShowTracking={(id) => {
                       setSelectedTrackingOrderId(id);
@@ -5083,7 +3248,7 @@ export function App() {
                 </div>
               )
             )}
-            {view === 'log' && <HistoryView history={history} isHighContrastMode={isHighContrastMode} />}
+            {view === 'log' && <RiderHistory history={history} connections={connections} readState={isOffline?'unavailable':historyReadState} onRefresh={()=>fetchActiveOrdersAndHistory(true)} now={now}/>}
             {view === 'tracking' && selectedTrackingOrderId && (
               <OrderTrackingScreen key={`${user.id}:${selectedTrackingOrderId}`} riderLocation={gpsView.usable&&localGps?[localGps.latitude,localGps.longitude]:null}
                 orderId={selectedTrackingOrderId} 
@@ -5132,10 +3297,6 @@ export function App() {
                   }}
                   onShowLegal={() => setShowLegalModal(true)}
                   onClearCache={clearCacheAndRefreshOrders}
-                />
-                <VoiceController 
-                  isListening={isListening} 
-                  onStart={startListening} 
                 />
               </>
             )}

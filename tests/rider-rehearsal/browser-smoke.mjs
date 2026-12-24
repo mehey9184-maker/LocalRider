@@ -29,11 +29,20 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await page.locator('main [data-rider-state="online"]').waitFor({timeout:10000});
  await page.locator('main [data-map-state="device-map"]').waitFor({timeout:10000});
  assert.equal(await page.locator('nav button[id^="nav-"]').count(),3);
+ const navIcons=await page.locator('nav button[id^="nav-"] svg').evaluateAll(icons=>icons.map(icon=>({width:icon.getBoundingClientRect().width,stroke:icon.getAttribute('stroke-width'),hidden:icon.getAttribute('aria-hidden'),fill:icon.getAttribute('fill')})));
+ assert.deepEqual(navIcons.map(i=>[Math.round(i.width),i.stroke,i.hidden,i.fill]),[[22,'1.9','true','none'],[22,'1.9','true','none'],[22,'1.9','true','none']]);
+ assert.equal(await page.locator('main [data-rider-state="online"]').getAttribute('data-tone'),'green');
+ assert.equal(await page.locator('main .rider-map-user-marker').count(),1);
+ await page.waitForFunction(()=>{const el=document.querySelector('main [data-rider-state="online"]');return el&&getComputedStyle(el).backgroundColor==='rgb(22, 51, 41)'&&getComputedStyle(el).color==='rgb(133, 227, 186)';});
+ const theme=await page.locator('main [data-rider-state="online"]').evaluate(el=>[getComputedStyle(el).color,getComputedStyle(el).backgroundColor]);
+ assert.deepEqual(theme,['rgb(133, 227, 186)','rgb(22, 51, 41)']);
+
  await page.screenshot({path:`/tmp/rider-home-online-${width}.png`,fullPage:false});
  // Connection loss is not the same as voluntarily going offline.
  await context.setOffline(true);
  await page.locator('main [data-rider-state="disconnected"]').waitFor({timeout:10000});
  assert.equal(await page.locator('#dash-online-btn').isDisabled(),true);
+ assert.equal(await page.locator('main [data-rider-state="disconnected"]').getAttribute('data-tone'),'red');
  assert.equal(await page.locator('main [data-map-state="placeholder"]').count(),1);
  await page.screenshot({path:`/tmp/rider-disconnected-${width}.png`,fullPage:false});
  await context.setOffline(false);
@@ -44,6 +53,16 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  assert.equal(await page.locator('#nav-feed').getAttribute('aria-current'),'page');
  await page.locator('#orders-feed-tab').click();
  await page.locator('#orders-feed-tab[aria-pressed=true]').waitFor();
+ await page.waitForTimeout(400);
+ // Verify the profile settings share the same icon family and semantic switch.
+ await page.locator('#nav-hub').click();
+ await page.getByRole('button',{name:'settings',exact:true}).click();
+ const daylight=page.getByRole('switch',{name:'High Contrast Day Mode'});
+ await daylight.waitFor();
+ assert.ok((await daylight.boundingBox()).height>=44);
+ await daylight.click();assert.equal(await daylight.getAttribute('aria-checked'),'true');
+ await page.screenshot({path:`/tmp/rider-profile-design-${width}.png`,fullPage:false});
+ await daylight.click();assert.equal(await daylight.getAttribute('aria-checked'),'false');
  await page.waitForTimeout(400);
  await page.locator('#nav-dash').click();
  await page.locator('#nav-dash[aria-current=page]').waitFor();
@@ -69,6 +88,8 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await dock.waitFor();
  const sheet=page.locator('#active-delivery-sheet');
  assert.equal(await sheet.count(),0);
+ assert.equal(await workspace.locator('.rider-map-user-marker').count(),1);
+ assert.equal(await workspace.locator('.rider-map-destination-marker').count(),1);
  const bounds=await workspace.boundingBox();
  assert.ok(bounds && Math.abs(bounds.x)<2 && Math.abs(bounds.y)<2 && Math.abs(bounds.width-width)<2 && Math.abs(bounds.height-900)<2, JSON.stringify(bounds));
  const pulse=await dock.locator('.active-order-pulse').evaluate(el=>getComputedStyle(el,'::after').animationName);
@@ -112,7 +133,7 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
  await page.screenshot({path:`/tmp/rider-rehearsal-${width}.png`,fullPage:false});
  assert.deepEqual(external,[],JSON.stringify(external));assert.deepEqual(errors,[],JSON.stringify(errors));assert.equal(overflow,false);
- console.log(`${width}px: map-first active workspace, sheet/cue, reduced-motion, reconnect and fixture delivery lifecycle passed, no external traffic or JS errors, overflow=${overflow}`);
+ console.log(`${width}px: semantic colors, 22px icons, profile switch, active map and delivery lifecycle passed, no external traffic or JS errors, overflow=${overflow}`);
  await context.close();
 }
 await browser.close();

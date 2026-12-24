@@ -7,7 +7,28 @@
   --font-headline: "Space Grotesk", sans-serif;
   --font-mono: "JetBrains Mono", monospace;
   
-  --color-primary-container: #f59e0b;
+  /* Semantic visual roles: use these rather than inventing feature colors. */
+  --color-rider-canvas: #111418;
+  --color-rider-surface: #1a1e23;
+  --color-rider-raised: #22272e;
+  --color-rider-hover: #30363d;
+  --color-rider-outline: #39414a;
+  --color-rider-control-border: #77818c;
+  --color-rider-content: #f4f6f8;
+  --color-rider-secondary: #c6cbd2;
+  --color-rider-muted: #a5adb7;
+  --color-rider-action: #f6af39;
+  --color-rider-action-hover: #ffd082;
+  --color-rider-action-ink: #141719;
+  --color-rider-positive: #85e3ba;
+  --color-rider-positive-bg: #163329;
+  --color-rider-negative: #ffb4ad;
+  --color-rider-negative-bg: #371e22;
+  --color-rider-warning: #ffd28a;
+  --color-rider-warning-bg: #382b18;
+  --color-rider-info: #a5d1ff;
+  --color-rider-info-bg: #192e44;
+  --color-primary-container: #f6af39;
   --color-secondary-container: #3b82f6;
   --color-tertiary-container: #10b981;
   
@@ -130,13 +151,13 @@ html, body {
 }
 
 :root {
-  background-color: #09090b;
-  color: #F0F0F0;
+  background-color: var(--color-rider-canvas);
+  color: var(--color-rider-content);
 }
 
 body {
   @apply font-body antialiased selection:bg-[#f59e0b] selection:text-black;
-  background-color: #09090b;
+  background-color: var(--color-rider-canvas);
 }
 
 h1, h2, h3, h4, .font-headline {
@@ -196,7 +217,7 @@ h1, h2, h3, h4, .font-headline {
 
 /* Deliberate keyboard focus and accessible motion, using the existing amber identity. */
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
-  outline: 2px solid #f59e0b;
+  outline: 2px solid var(--color-rider-action);
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -218,14 +239,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #fbbf24;
+  background: var(--color-rider-action);
   flex-shrink: 0;
 }
 .active-order-pulse::after {
   content: "";
   position: absolute;
   inset: -3px;
-  border: 1px solid #fbbf24;
+  border: 1px solid var(--color-rider-action);
   border-radius: 50%;
   pointer-events: none;
   animation: rider-active-halo 2.8s ease-out infinite;
@@ -238,3 +259,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) {
   .active-order-pulse::after { animation: none !important; opacity: .75; }
 }
+
+/* Shared status roles: text + icon carries meaning independently of color. */
+.rider-state-strip[data-tone="red"] { color: var(--color-rider-negative); background: var(--color-rider-negative-bg); border-color: color-mix(in srgb, var(--color-rider-negative) 42%, var(--color-rider-negative-bg)); }
+.rider-state-strip[data-tone="green"] { color: var(--color-rider-positive); background: var(--color-rider-positive-bg); border-color: color-mix(in srgb, var(--color-rider-positive) 42%, var(--color-rider-positive-bg)); }
+.rider-state-strip[data-tone="amber"] { color: var(--color-rider-warning); background: var(--color-rider-warning-bg); border-color: color-mix(in srgb, var(--color-rider-warning) 42%, var(--color-rider-warning-bg)); }
+.rider-status-frame[data-tone="red"] { border-color: color-mix(in srgb, var(--color-rider-negative) 45%, var(--color-rider-canvas)); }
+.rider-status-frame[data-tone="green"] { border-color: color-mix(in srgb, var(--color-rider-positive) 38%, var(--color-rider-canvas)); }
+.rider-status-frame[data-tone="amber"] { border-color: color-mix(in srgb, var(--color-rider-warning) 38%, var(--color-rider-canvas)); }
+.rider-map-user-marker, .rider-map-destination-marker {
+  display: flex; align-items: center; justify-content: center;
+  border: 2px solid #f4f6f8; box-shadow: 0 2px 6px #0008;
+  border-radius: 50%; width: 36px; height: 36px;
+}
+.rider-map-user-marker { color: #fff; background: #2468a4; }
+.rider-map-destination-marker { color: var(--color-rider-action-ink); background: var(--color-rider-action); }

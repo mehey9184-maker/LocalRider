@@ -378,10 +378,10 @@ export const AppMapBackground = React.memo(function AppMapBackground({
                 'line-cap': 'round'
               }}
               paint={{
-                'line-color': '#06b6d4', // Cyan
+                'line-color': '#18283b', // contrast underlay
                 'line-width': 10,
-                'line-blur': 12,
-                'line-opacity': 0.6
+                'line-blur': 1,
+                'line-opacity': 0.65
               }}
             />
             {/* Core Route Line */}
@@ -393,8 +393,9 @@ export const AppMapBackground = React.memo(function AppMapBackground({
                 'line-cap': 'round'
               }}
               paint={{
-                'line-color': '#22d3ee', // Bright Cyan 
-                'line-width': 4,
+                'line-color': highContrast ? '#205d98' : '#a5d1ff', // direct line, not road navigation
+                'line-width': 3,
+                'line-dasharray': [2, 2],
                 'line-opacity': 1.0
               }}
             />
@@ -404,27 +405,16 @@ export const AppMapBackground = React.memo(function AppMapBackground({
         {/* Destination Marker */}
         {targetPos && (
           <Marker longitude={targetPos[1]} latitude={targetPos[0]} anchor="bottom">
-             <div className="relative flex flex-col justify-center items-center group cursor-pointer">
-                <div className="absolute top-1 w-12 h-12 bg-amber-500 rounded-full opacity-30 blur-md animate-pulse"></div>
-                <div className="bg-[#f59e0b] p-3 rounded-full border-2 border-white shadow-[0_0_15px_rgba(245,158,11,0.5)] z-10 transition-transform group-hover:scale-110">
-                   <MapPin className="text-black w-5 h-5 fill-current" />
-                </div>
-                <div className="w-1.5 h-1.5 bg-white rounded-full mt-1 shadow-md"></div>
+             <div className="rider-map-destination-marker" role="img" aria-label="Delivery destination">
+               <MapPin size={20} strokeWidth={2} aria-hidden="true"/>
              </div>
           </Marker>
         )}
 
         {/* Rider Icon */}
         <Marker longitude={riderPos[1]} latitude={riderPos[0]} anchor="center">
-           <div 
-             className="relative flex justify-center items-center cursor-pointer transition-transform hover:scale-110" 
-             style={{ transform: `rotate(${riderBearing}deg)` }}
-           >
-              <div className="absolute w-14 h-14 bg-cyan-500 rounded-full opacity-20 blur-sm animate-ping"></div>
-              <div className="absolute w-10 h-10 bg-cyan-400 rounded-full opacity-30 animate-pulse"></div>
-              <div className="relative bg-zinc-900 p-2.5 rounded-full border-2 border-cyan-400 z-10 shadow-[0_0_20px_rgba(34,211,238,0.4)]">
-                 <Navigation className="text-cyan-400 w-5 h-5 fill-cyan-400/20" />
-              </div>
+           <div className="rider-map-user-marker" role="img" aria-label="Your location" style={{transform: `rotate(${riderBearing}deg)`}}>
+             <Navigation size={20} strokeWidth={2} aria-hidden="true"/>
            </div>
         </Marker>
 
@@ -454,7 +444,7 @@ export const AppMapBackground = React.memo(function AppMapBackground({
                 }}
               >
                 <div 
-                  className="bg-[#10b981] rounded-full border-2 border-zinc-900 shadow-[0_0_15px_rgba(16,185,129,0.5)] flex items-center justify-center font-bold text-white transition-transform hover:scale-110"
+                  className="bg-rider-positive rounded-full border-2 border-rider-surface shadow-sm flex items-center justify-center font-bold text-rider-action-ink transition-transform hover:scale-110"
                   style={{ 
                     width: `${Math.max(40, 30 + (pointCount / points.length) * 20)}px`, 
                     height: `${Math.max(40, 30 + (pointCount / points.length) * 20)}px` 
@@ -471,7 +461,7 @@ export const AppMapBackground = React.memo(function AppMapBackground({
                e.originalEvent.stopPropagation();
                if(onOrderMarkerClick) onOrderMarkerClick(orderId);
             }}>
-              <div className="bg-[#10b981] w-8 h-8 rounded-full border-2 border-zinc-900 shadow-lg flex items-center justify-center font-bold text-xs text-white transition-transform hover:scale-110">
+              <div className="bg-rider-positive w-8 h-8 rounded-full border-2 border-rider-surface shadow-sm flex items-center justify-center font-bold text-xs text-rider-action-ink transition-transform hover:scale-110">
                 1
               </div>
             </Marker>
@@ -479,30 +469,11 @@ export const AppMapBackground = React.memo(function AppMapBackground({
         })}
       </Map>
 
-      {/* Map Legend Overlay */}
-      <div 
-        onClick={(e) => {
-          e.stopPropagation();
-          e.nativeEvent.stopPropagation();
-        }}
-        onMouseDown={(e) => {
-          e.stopPropagation();
-          e.nativeEvent.stopPropagation();
-        }}
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          e.nativeEvent.stopPropagation();
-        }}
-        className="absolute top-4 left-4 bg-zinc-950/80 backdrop-blur-md border border-white/10 rounded-lg p-3 text-xs font-mono shadow-xl pointer-events-auto z-10"
-      >
-        <div className="flex items-center gap-3 mb-2">
-           <div className="w-3 h-3 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.6)]"></div>
-           <span className="text-zinc-300 tracking-tight">Active Order</span>
-        </div>
-        <div className="flex items-center gap-3">
-           <div className="w-3 h-3 rounded-full bg-[#10b981] shadow-[0_0_8px_rgba(16,185,129,0.6)]"></div>
-           <span className="text-zinc-300 tracking-tight">Available Order</span>
-        </div>
+      {/* Role labels use both shape and color, and do not cover the top status strip. */}
+      <div className={`absolute ${activeOrder?'top-16 left-3':'top-3 left-3'} bg-rider-surface/95 border border-rider-outline rounded-xl px-2.5 py-1.5 text-xs font-semibold shadow-sm z-10 pointer-events-none flex flex-wrap gap-2`}>
+        <span className="inline-flex items-center gap-1 text-rider-info"><Navigation size={15} strokeWidth={1.9} aria-hidden="true"/>You</span>
+        {targetPos&&<span className="inline-flex items-center gap-1 text-rider-warning"><MapPin size={15} strokeWidth={1.9} aria-hidden="true"/>Destination</span>}
+        {!activeOrder&&points.length>0&&<span className="inline-flex items-center gap-1 text-rider-positive"><span className="w-2 h-2 rounded-full bg-rider-positive" aria-hidden="true"/>Orders</span>}
       </div>
 
       {/* Tembisa Offline Mode Active Indicator Badge */}
@@ -520,15 +491,15 @@ export const AppMapBackground = React.memo(function AppMapBackground({
             e.stopPropagation();
             e.nativeEvent.stopPropagation();
           }}
-          className="absolute top-14 right-4 bg-amber-950/90 backdrop-blur-md border border-[#f59e0b]/40 rounded-xl p-3 text-[10px] font-mono shadow-xl pointer-events-auto z-20 animate-pulse flex items-center gap-2 max-w-[220px]"
+          className="absolute top-14 right-4 bg-amber-950/90 backdrop-blur-md border border-rider-action/40 rounded-xl p-3 text-[10px] font-mono shadow-xl pointer-events-auto z-20 animate-pulse flex items-center gap-2 max-w-[220px]"
         >
           <span className="flex h-2 w-2 relative shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#f59e0b] opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#f59e0b]"></span>
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rider-action opacity-75"></span>
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-rider-action"></span>
           </span>
           <div className="text-left leading-tight">
-            <p className="font-black text-[#f59e0b] uppercase tracking-widest">OFFLINE DATA SAVE</p>
-            <p className="text-[8.5px] text-zinc-400 mt-0.5 font-sans font-semibold leading-normal">Bypassing live cellular cells. Rendering from local map memory.</p>
+            <p className="font-black text-rider-action uppercase tracking-widest">OFFLINE DATA SAVE</p>
+            <p className="text-[8.5px] text-rider-secondary mt-0.5 font-sans font-semibold leading-normal">Bypassing live cellular cells. Rendering from local map memory.</p>
           </div>
         </div>
       )}
@@ -548,7 +519,7 @@ export const AppMapBackground = React.memo(function AppMapBackground({
             e.stopPropagation();
             e.nativeEvent.stopPropagation();
           }}
-          className="absolute top-28 left-4 bg-zinc-950/80 backdrop-blur-md border border-cyan-500/30 p-1 rounded-full shadow-[0_4px_20px_rgba(34,211,238,0.15)] z-20 pointer-events-auto flex items-center gap-1"
+          className="absolute top-28 left-4 bg-rider-surface/80 backdrop-blur-md border border-rider-outline p-1 rounded-full shadow-sm z-20 pointer-events-auto flex items-center gap-1"
         >
           <button
             onClick={(e) => {
@@ -557,10 +528,10 @@ export const AppMapBackground = React.memo(function AppMapBackground({
               setCameraMode('follow');
               setIsFollowing(true);
             }}
-            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full font-mono text-[10px] uppercase tracking-wider transition-all duration-300 ${
+            className={`flex items-center gap-1 px-3 min-h-11 rounded-full text-xs font-semibold transition-all duration-300 ${
               cameraMode === 'follow'
-                ? 'bg-cyan-500 text-black font-black shadow-[0_0_10px_rgba(34,211,238,0.4)]'
-                : 'text-zinc-400 hover:text-white hover:bg-white/5'
+                ? 'bg-rider-content text-rider-action-ink font-semibold'
+                : 'text-rider-secondary hover:text-white hover:bg-white/5'
             }`}
           >
             <Compass className="w-3 h-3 transition-transform duration-500 group-hover:rotate-45" />
@@ -573,10 +544,10 @@ export const AppMapBackground = React.memo(function AppMapBackground({
               setCameraMode('overview');
               setIsFollowing(true);
             }}
-            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-full font-mono text-[10px] uppercase tracking-wider transition-all duration-300 ${
+            className={`flex items-center gap-1 px-3 min-h-11 rounded-full text-xs font-semibold transition-all duration-300 ${
               cameraMode === 'overview'
-                ? 'bg-cyan-500 text-black font-black shadow-[0_0_10px_rgba(34,211,238,0.4)]'
-                : 'text-zinc-400 hover:text-white hover:bg-white/5'
+                ? 'bg-rider-content text-rider-action-ink font-semibold'
+                : 'text-rider-secondary hover:text-white hover:bg-white/5'
             }`}
           >
             <MapIcon className="w-3 h-3" />
@@ -608,9 +579,9 @@ export const AppMapBackground = React.memo(function AppMapBackground({
             e.stopPropagation();
             e.nativeEvent.stopPropagation();
           }}
-          className={`absolute ${hideNavigationHUD ? 'bottom-28 md:bottom-32' : 'bottom-6'} right-6 bg-zinc-900 border border-cyan-500/50 text-cyan-400 px-4 py-2 rounded-full shadow-[0_0_15px_rgba(34,211,238,0.3)] font-mono text-sm hover:bg-zinc-800 transition-all duration-300 z-20 flex items-center gap-2 pointer-events-auto group`}
+          className={`absolute ${hideNavigationHUD ? 'bottom-28 md:bottom-32' : 'bottom-6'} right-6 min-h-11 bg-rider-raised border border-rider-control-border text-rider-content px-4 py-2 rounded-full shadow-sm text-sm font-semibold hover:bg-rider-hover transition-all duration-300 z-20 flex items-center gap-2 pointer-events-auto group`}
         >
-          <Navigation className="w-4 h-4 fill-cyan-400/20 group-hover:scale-110 transition-transform" style={{ transform: 'rotate(45deg)' }} />
+          <Navigation className="w-4 h-4  group-hover:scale-110 transition-transform" style={{ transform: 'rotate(45deg)' }} />
           Recenter
         </button>
       )}

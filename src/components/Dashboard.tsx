@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, ChevronDown, MapPin, Power, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ChevronDown, MapPin, Power, ShieldCheck, ClipboardList, BarChart3, WifiOff } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
 import { SOSButton } from './SOSButton';
 import { AnimatedCounter } from './AnimatedCounter';
@@ -41,43 +41,42 @@ export const Dashboard=React.memo(({profile,todayEarnings,totalDeliveries,histor
   return <MotionConfig reducedMotion="user">
     <div className="w-full max-w-2xl mx-auto pt-4 pb-6 space-y-3" aria-label="Rider home">
       <div className="flex items-end justify-between gap-3 px-1">
-        <div className="min-w-0"><p className="text-xs font-medium text-zinc-400">Your working area</p><h1 className="text-2xl font-bold tracking-tight text-white truncate">Home</h1></div>
-        {profile.verification_status==='approved'&&<span className="shrink-0 inline-flex items-center gap-1.5 text-xs text-zinc-300"><ShieldCheck size={15} className="text-emerald-400" aria-hidden="true"/>Verified</span>}
+        <div className="min-w-0"><p className="text-xs font-medium text-rider-secondary">Your working area</p><h1 className="text-2xl font-bold tracking-tight text-white truncate">Home</h1></div>
+        {profile.verification_status==='approved'&&<span className="shrink-0 inline-flex items-center gap-1.5 text-xs text-rider-secondary"><ShieldCheck size={15} className="text-rider-positive" aria-hidden="true"/>Verified</span>}
       </div>
-      <section aria-label="Availability and map" className={cn('rounded-3xl overflow-hidden border bg-zinc-950 transition-colors duration-300',
-        color==='red'?'border-red-500/45':color==='green'?'border-emerald-500/35':'border-amber-500/35')}>
-        <div className="relative h-[260px] sm:h-[330px] overflow-hidden bg-[#18181b]" data-map-state={map&&state==='online'?'device-map':'placeholder'}>
+      <section aria-label="Availability and map" data-tone={color} className="rider-status-frame rounded-3xl overflow-hidden border bg-rider-surface transition-colors duration-300">
+        <div className="relative h-[260px] sm:h-[330px] overflow-hidden bg-rider-raised" data-map-state={map&&state==='online'?'device-map':'placeholder'}>
           {map&&state==='online'?map:<div className="absolute inset-0 flex flex-col justify-center items-center px-8 text-center overflow-hidden">
             <div aria-hidden="true" className="absolute inset-0 opacity-[0.08]" style={{backgroundImage:'linear-gradient(90deg, #a1a1aa 1px, transparent 1px), linear-gradient(#a1a1aa 1px, transparent 1px)',backgroundSize:'36px 36px',transform:'rotate(-12deg) scale(1.3)'}}/>
-            <div className={cn('relative mb-3 rounded-full p-3 border',color==='red'?'border-red-400/25 bg-red-950/45 text-red-300':color==='green'?'border-emerald-400/25 bg-emerald-950/45 text-emerald-300':'border-amber-400/25 bg-amber-950/45 text-amber-300')}><MapPin size={27} aria-hidden="true"/></div>
+            <div data-tone={color} className="rider-state-strip relative mb-3 rounded-full p-3 border">{state==='disconnected'?<WifiOff size={26} strokeWidth={1.9} aria-hidden="true"/>:<MapPin size={26} strokeWidth={1.9} aria-hidden="true"/>}</div>
             <h2 className="relative font-semibold text-zinc-100 text-base">{state==='online'?'Location unavailable':'Map paused'}</h2>
-            <p className="relative text-sm leading-5 text-zinc-400 mt-1 max-w-xs">{state==='online'?'Enable device location to view nearby streets. No position is guessed.':state==='disconnected'?'Reconnect to resume the live map.':'Go online to view your working area.'}</p>
+            <p className="relative text-sm leading-5 text-rider-secondary mt-1 max-w-xs">{state==='online'?'Enable device location to view nearby streets. No position is guessed.':state==='disconnected'?'Reconnect to resume the live map.':'Go online to view your working area.'}</p>
           </div>}
         </div>
         <div className="p-3 sm:p-4 space-y-3">
           <RiderStateStrip state={state}/>
-          {state==='approval'&&<p className="text-sm leading-5 text-zinc-300">{getRiderVerificationView(profile.verification_status).message}</p>}
-          {state==='online'&&<p className="text-xs text-zinc-400">Delivery offers depend on the service being enabled.</p>}
+          {state==='approval'&&<p className="text-sm leading-5 text-rider-secondary">{getRiderVerificationView(profile.verification_status).message}</p>}
+          {state==='online'&&<p className="text-xs text-rider-secondary">Delivery offers depend on the service being enabled.</p>}
           <button id="dash-online-btn" type="button" disabled={!canToggleRiderAvailability(profile.verification_status,profile.is_online)||blocked} onClick={onToggleOnline}
             className={cn('w-full min-h-13 rounded-full px-5 flex items-center justify-center gap-2 font-bold text-base transition-colors duration-300 disabled:opacity-50 disabled:cursor-not-allowed',
-              profile.is_online?'bg-zinc-800 border border-zinc-700 text-white hover:bg-zinc-700':'bg-[#f59e0b] text-black hover:bg-amber-400')}>
-            <Power size={20} aria-hidden="true"/>{state==='updating'?'Updating…':profile.is_online?'Go offline':'Go online'}
+              profile.is_online?'bg-rider-hover border border-rider-control-border text-white hover:bg-zinc-700':'bg-rider-action text-rider-action-ink hover:bg-rider-action-hover')}>
+            <Power size={22} strokeWidth={1.9} aria-hidden="true"/>{state==='updating'?'Updating…':profile.is_online?'Go offline':'Go online'}
           </button>
           {(state==='checking'||state==='approval')&&onRefreshAvailability&&<button type="button" onClick={onRefreshAvailability} disabled={refreshing} className="text-sm font-semibold text-amber-300 min-h-11 w-full">{refreshing?"Refreshing…":"Refresh status"}</button>}
         </div>
       </section>
-      <button type="button" onClick={()=>setView(activeCount>0?'move':'feed')} className="flex min-h-14 items-center justify-between w-full rounded-2xl border border-zinc-800 bg-zinc-900 px-4 text-left transition-colors hover:bg-zinc-800">
-        <div><p className="font-semibold text-white">{activeCount>0?'Active delivery':'Orders'}</p><p className="text-xs text-zinc-400">{activeCount>0?`${activeCount} active · continue your delivery`:state==='online'?(offerReadState==='ready'?`${availableCount} available`:offerReadState==='unavailable'?'Offers unavailable':'Checking offers…'):'Review orders and history'}</p></div><ArrowRight size={18} className="text-zinc-400" aria-hidden="true"/>
+      <button type="button" onClick={()=>setView(activeCount>0?'move':'feed')} className="flex min-h-14 items-center justify-between w-full rounded-2xl border border-rider-outline bg-rider-raised px-4 text-left transition-colors hover:bg-rider-hover">
+        <div className="flex min-w-0 items-center gap-3"><ClipboardList size={22} strokeWidth={1.9} className="shrink-0 text-rider-secondary" aria-hidden="true"/><div><p className="font-semibold text-rider-content">{activeCount>0?'Active delivery':'Orders'}</p><p className="text-xs text-rider-secondary">{activeCount>0?`${activeCount} active · continue your delivery`:state==='online'?(offerReadState==='ready'?`${availableCount} available`:offerReadState==='unavailable'?'Offers unavailable':'Checking offers…'):'Review orders and history'}</p></div></div><ArrowRight size={20} strokeWidth={1.9} className="text-rider-secondary" aria-hidden="true"/>
       </button>
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/50">
-        <button id="toggle-stats-btn" type="button" aria-expanded={isStatsVisible} aria-controls="dash-stats-panel" onClick={()=>setIsStatsVisible(v=>!v)} className="min-h-12 w-full flex justify-between items-center px-4 text-sm font-semibold text-zinc-200"><span>Your activity</span><ChevronDown size={17} className={cn('transition-transform',isStatsVisible&&'rotate-180')} aria-hidden="true"/></button>
+      <section className="rounded-2xl border border-rider-outline bg-rider-raised/50">
+        <button id="toggle-stats-btn" type="button" aria-expanded={isStatsVisible} aria-controls="dash-stats-panel" onClick={()=>setIsStatsVisible(v=>!v)} className="min-h-12 w-full flex justify-between items-center px-4 text-sm font-semibold text-zinc-200"><span className="inline-flex items-center gap-3"><BarChart3 size={20} strokeWidth={1.9} aria-hidden="true"/>Your activity</span><ChevronDown size={20} strokeWidth={1.9} className={cn('transition-transform',isStatsVisible&&'rotate-180')} aria-hidden="true"/></button>
         <div id="dash-stats-panel" hidden={!isStatsVisible} className="px-4 pb-4 space-y-3">
-          <div className="grid grid-cols-2 gap-3 border-t border-zinc-800 pt-3">
-            <div><p className="text-xs text-zinc-400">Recorded delivery fees</p><p className="text-lg font-semibold text-white"><AnimatedCounter value={todayEarnings||0} isCurrency/></p><p className="text-xs text-zinc-400">Not a payout confirmation</p></div>
-            <div><p className="text-xs text-zinc-400">Completed deliveries</p><p className="text-lg font-semibold text-white">{totalDeliveries!=null?totalDeliveries:'Unavailable'}</p></div>
+          <div className="grid grid-cols-2 gap-3 border-t border-rider-outline pt-3">
+            <div><p className="text-xs text-rider-secondary">Recorded delivery fees</p><p className="text-lg font-semibold text-white"><AnimatedCounter value={todayEarnings||0} isCurrency/></p><p className="text-xs text-rider-secondary">Not a payout confirmation</p></div>
+            <div><p className="text-xs text-rider-secondary">Completed deliveries</p><p className="text-lg font-semibold text-white">{totalDeliveries!=null?totalDeliveries:'Unavailable'}</p></div>
           </div>
-          {!!cashOnHand&&cashOnHand>0&&<p className="text-xs text-zinc-300">Cash held: R{cashOnHand.toFixed(2)}. Recorded locally. Cash deposits must be confirmed separately.</p>}
-          <p className="text-xs text-zinc-400">Route history is not stored on this device. {history.length>0?'View confirmed orders in History.':''}</p>
+          {!!cashOnHand&&cashOnHand>0&&<p className="text-xs text-rider-secondary">Cash held: R{cashOnHand.toFixed(2)}. Recorded locally. Cash deposits must be confirmed separately.</p>}
+          <p className="text-xs text-rider-secondary">Route history is not stored on this device. {history.length>0?'View confirmed orders in History.':''}</p>
           <button type="button" onClick={()=>setView('log')} className="min-h-11 font-semibold text-sm text-amber-300 flex items-center gap-2">View history <ArrowRight size={15}/></button>
         </div>
       </section>

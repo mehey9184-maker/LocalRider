@@ -35,7 +35,7 @@ console.warn = (...args) => {
 };
 
 import { ErrorBoundary } from 'react-error-boundary';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { 
 
   Bike, 
@@ -110,7 +110,7 @@ import { StatusBadge } from './components/StatusBadge';
 import { VoiceController } from './components/VoiceController';
 import { Dashboard } from './components/Dashboard';
 import { RiderStateStrip } from './components/RiderStateStrip';
-import { getRiderConsoleState, getRiderPrimaryView, canShowRiderHomeMap } from './utils/riderConsolePolicy';
+import { getRiderConsoleState, getRiderPrimaryView, canShowRiderHomeMap, getRiderActivePresentation } from './utils/riderConsolePolicy';
 import {
   safeJsonParse,
   isTodayLocal,
@@ -1258,15 +1258,20 @@ const OrdersFeed = React.memo(({
   );
 });
 
-const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onShowTracking, profile, isNavVisible, isHighContrastMode }: {
+const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, profile, isHighContrastMode }: {
   orders: DeliveryOrder[], 
   onUpdateStatus: (id: string, status: DeliveryStatus, deliveryProof?: string) => Promise<boolean>;
-  onScreenTap?: () => void;
   onShowTracking?: (id: string) => void;
   profile?: RiderProfile;
-  isNavVisible?: boolean;
   isHighContrastMode?: boolean;
 }) => {
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const reduceMotion = useReducedMotion();
+  const toggleSheet = useCallback(() => setSheetOpen(open => !open), []);
+  const closeSheet = () => {
+    setSheetOpen(false);
+    requestAnimationFrame(() => document.getElementById('active-delivery-dock')?.focus());
+  };
   const [sortMethod, setSortMethod] = useState<'default' | 'optimized'>('default');
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -1418,7 +1423,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
   if (!currentOrder) return null;
 
   return (
-    <div className="h-screen flex flex-col pointer-events-none max-w-5xl mx-auto w-full relative">
+    <div className="absolute inset-0 flex flex-col pointer-events-none w-full h-full" data-active-map-workspace>
       <DeliveryPinModal key={pinModalOpen ? pinModalOrderId ?? "open" : "closed"}
         isOpen={pinModalOpen}
         onClose={() => setPinModalOpen(false)}
@@ -1433,7 +1438,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
       {/* One local navigation map; no automatic provider iframe. */}
       <div className="absolute inset-0 z-0 bg-[#18181b]">
         {profile?.current_latitude!=null&&profile?.current_longitude!=null?
-          <AppMapBackground isOnline={true} activeOrder={currentOrder} onMapClick={onScreenTap} onProgressUpdate={setRouteProgress} onETAUpdate={setActiveEta} onDistanceUpdate={setRouteDistance} riderProfileLat={profile.current_latitude} riderProfileLng={profile.current_longitude} hideNavigationHUD={isNavVisible} highContrast={isHighContrastMode}/>
+          <AppMapBackground isOnline={true} activeOrder={currentOrder} onMapClick={toggleSheet} onProgressUpdate={setRouteProgress} onETAUpdate={setActiveEta} onDistanceUpdate={setRouteDistance} riderProfileLat={profile.current_latitude} riderProfileLng={profile.current_longitude} hideNavigationHUD={sheetOpen} highContrast={isHighContrastMode}/>
           :<div className="absolute inset-0 flex items-center justify-center text-zinc-400 text-sm">Device location unavailable</div>}
       </div>
 
@@ -1459,8 +1464,9 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
         )}
 
         {/* Need Help & Close Grouped Buttons */}
-        <div className="absolute right-3 md:right-6 top-24 md:top-1/2 md:-translate-y-[120px] z-[70] pointer-events-auto flex flex-col items-center gap-2 md:gap-3.5 max-h-[70vh] overflow-y-auto no-scrollbar py-2">
+        <div className="absolute right-3 md:right-6 top-20 z-[70] pointer-events-auto flex flex-col items-center gap-2 md:gap-3.5 max-h-[40vh] overflow-y-auto no-scrollbar py-2">
           <button type="button" onClick={(e)=>handleStartNav(e,localStorage.getItem('localeats_nav_pref')==='waze'?'waze':'google')} className="min-w-11 min-h-11 rounded-full bg-[#f59e0b] px-3 flex items-center justify-center gap-1.5 font-semibold text-sm text-black"><Navigation size={17}/>Navigate</button>
+          {sheetOpen && <>
           <div className="flex flex-col items-center group cursor-pointer" onClick={(e) => { e.stopPropagation(); setIsChatOpen(true); }}>
              <div className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-[#f59e0b] shadow-[0_0_15px_rgba(245,158,11,0.4)] flex items-center justify-center mb-0.5 md:mb-1 hover:brightness-110 active:scale-95 transition-all">
                 <MessageSquare className="w-4.5 h-4.5 md:w-5 md:h-5 text-black" />
@@ -1497,24 +1503,34 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
                </span>
             </div>
           )}
+          </>}
         </div>
       </div>
 
+      {!sheetOpen && <button id="active-delivery-dock" type="button" aria-expanded={false} aria-controls="active-delivery-sheet" onClick={toggleSheet}
+        className="absolute left-1/2 -translate-x-1/2 bottom-[max(3rem,calc(env(safe-area-inset-bottom)+2rem))] z-[80] pointer-events-auto min-h-12 max-w-[calc(100%_-_1.5rem)] rounded-full border border-amber-500/60 bg-zinc-950/95 px-4 py-2.5 flex items-center gap-2 text-sm font-semibold text-white shadow-xl">
+        <span className="active-order-pulse shrink-0" aria-hidden="true" />
+        <span className="whitespace-nowrap">{displayOrders.length === 1 ? 'Active order' : `${displayOrders.length} active orders`}</span>
+        <ChevronUp size={18} className="text-amber-400" aria-hidden="true"/>
+      </button>}
+
       <AnimatePresence>
-        {!isNavVisible && (
+        {sheetOpen && (
           <motion.div 
-            initial={{ y: 300, opacity: 0 }}
+            id="active-delivery-sheet"
+            aria-label="Active delivery controls"
+            role="region"
+            initial={{ y: reduceMotion ? 0 : '100%', opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 300, opacity: 0 }}
-            transition={{ duration: 0.25, ease: "easeOut" }}
-            className="fixed bottom-0 left-0 right-0 max-w-3xl mx-auto max-h-[50vh] sm:max-h-[55vh] overflow-y-auto bg-zinc-950/95 backdrop-blur-2xl rounded-t-3xl border-t border-zinc-800/80 p-4 pb-12 shadow-[0_-20px_50px_rgba(0,0,0,0.8)] pointer-events-auto z-50 flex flex-col gap-3"
+            exit={{ y: reduceMotion ? 0 : '100%', opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.38, ease: "easeInOut" }}
+            className="absolute bottom-0 left-0 right-0 max-w-3xl mx-auto max-h-[66dvh] sm:max-h-[55dvh] overflow-y-auto overscroll-contain bg-zinc-950/95 backdrop-blur-2xl rounded-t-3xl border-t border-zinc-800/80 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-20px_50px_rgba(0,0,0,0.8)] pointer-events-auto z-50 flex flex-col gap-3"
           >
-            {/* Sheet Drag Handle */}
-            <div 
-              className="w-12 h-1 bg-zinc-700/80 rounded-full mx-auto shrink-0 mb-1 cursor-pointer hover:bg-zinc-500 transition-colors"
-              onClick={() => onScreenTap && onScreenTap()}
-              title="Tap to hide sheet"
-            />
+            <button type="button" aria-label="Hide delivery controls" aria-expanded={true} aria-controls="active-delivery-sheet" onClick={closeSheet}
+              className="min-h-11 w-full flex flex-col items-center justify-center gap-1 text-zinc-300 font-semibold text-xs rounded-xl shrink-0 hover:bg-zinc-900">
+              <span className="w-10 h-1 bg-zinc-600 rounded-full" aria-hidden="true"/>
+              <span className="flex items-center gap-1">Hide controls <ChevronDown size={14} aria-hidden="true"/></span>
+            </button>
 
           {/* Order Sequence & Controls */}
           <div className="flex items-center justify-between gap-3">
@@ -4236,7 +4252,6 @@ export function App() {
   const [offerReadState, setOfferReadState] = useState<'idle'|'loading'|'ready'|'unavailable'>('idle');
   const [availabilityUpdating, setAvailabilityUpdating] = useState(false);
   const availabilityPending = useRef<object | null>(null);
-  const [isGlobalNavVisible, setIsGlobalNavVisible] = useState(false);
   const [selectedTrackingOrderId, setSelectedTrackingOrderId] = useState<string | null>(null);
   const prevAvailableOrderIdsRef = useRef<string[]>([]);
   const offerToastId = 'rider-new-available-order';
@@ -4667,12 +4682,10 @@ export function App() {
   useEffect(() => {
     if (activeOrders.length > prevActiveOrdersLengthRef.current && prevActiveOrdersLengthRef.current === 0) {
       audioSynth.playOrderAssigned();
-      toast.success("🚨 DISPATCH DETECTED: New Operational Mission Assigned!", {
-        description: "Coupled directly to your Flight Deck HUD."
-      });
+      if (view !== 'move') toast.info('Active order', { description: 'Open Orders to continue.', duration: 2500, id: 'rider-assigned' });
     }
     prevActiveOrdersLengthRef.current = activeOrders.length;
-  }, [activeOrders.length]);
+  }, [activeOrders.length, view]);
 
   // Push is intentionally not registered until a rider-scoped server device contract is ready.
   // Actions
@@ -4905,7 +4918,7 @@ export function App() {
       confirmedOrder,
     ]);
     if ("vibrate" in navigator) navigator.vibrate([100, 50, 100]);
-    toast.success("Delivery claimed. The server confirmed your assignment.");
+    toast.success("Delivery claimed", { duration: 1800, id: "rider-claim-confirmed" });
     setView("move");
   };
 
@@ -4979,6 +4992,7 @@ export function App() {
 
   const consoleState = getRiderConsoleState({networkConnected:!isOffline,profileConfirmed:availabilityConfirmed,verification:profile.verification_status,isOnline:profile.is_online,updating:availabilityUpdating});
   const primaryView = getRiderPrimaryView(view);
+  const activePresentation = getRiderActivePresentation(view, activeOrders.length);
   const statusBorder = consoleState==='offline'||consoleState==='disconnected'?'border-red-500/40':consoleState==='online'?'border-emerald-500/35':'border-amber-500/35';
   const approvedConnectionCount = connections.filter(connection => connection.status === 'approved').length;
 
@@ -5196,7 +5210,7 @@ export function App() {
       
       {/* Background Map layer is managed within specific views to prevent redundant instances */}
       
-      {view !== 'move' && (
+      {!activePresentation.fullMap && (
         <header className={cn('fixed top-0 inset-x-0 h-[64px] bg-[#080808]/95 backdrop-blur-md border-b z-50 flex items-center justify-between px-4 sm:px-6 gap-3 pointer-events-auto transition-colors duration-300',statusBorder)}>
           <button type="button" onClick={()=>setView('dash')} aria-label="LocalRider home" className="min-h-11 flex items-center text-lg font-bold tracking-tight text-white">Local<span className="text-[#f59e0b]">Rider</span></button>
           <RiderStateStrip state={consoleState} compact/>
@@ -5206,23 +5220,24 @@ export function App() {
 
       {/* Main Container */}
       <main className={cn(
-        "flex-1 w-full max-w-5xl mx-auto pb-32 relative z-10 pointer-events-none transition-all duration-1000 px-3 xs:px-4 sm:px-6",
-        view !== 'move' ? "pt-[64px]" : "pt-0",
+        activePresentation.fullMap
+          ? "fixed inset-0 z-[70] w-full h-[100dvh] overflow-hidden pointer-events-auto"
+          : "flex-1 w-full max-w-5xl mx-auto pb-32 relative z-10 pointer-events-none px-3 xs:px-4 sm:px-6 pt-[64px]",
       )}>
-        {(view==='feed'||view==='log') && <section aria-label="Order sections" className="pointer-events-auto sticky top-[64px] z-30 bg-[#080808] py-3">
+        {(view==='feed'||view==='log'||(view==='move'&&!activePresentation.fullMap)) && <section aria-label="Order sections" className="pointer-events-auto sticky top-[64px] z-30 bg-[#080808] py-3">
           <h1 className="text-xl font-bold text-white mb-3 px-1">Orders</h1>
           <div role="group" aria-label="Order filters" className="grid grid-cols-3 gap-1 rounded-full bg-zinc-900 border border-zinc-800 p-1">
-            {([{id:'feed',label:'Available'},{id:'move',label:'Active'},{id:'log',label:'History'}] as const).map(item=><button key={item.id} id={`orders-${item.id}-tab`} type="button" aria-pressed={view===item.id} onClick={()=>setView(item.id)} className={cn('min-h-11 rounded-full text-sm font-semibold transition-colors duration-300',view===item.id?'bg-[#f59e0b] text-black':'text-zinc-300 hover:bg-zinc-800')}>{item.label}{item.id==='move'&&activeOrders.length>0?<span className="ml-1 rounded-full bg-emerald-900 px-1.5 text-xs text-emerald-200">{activeOrders.length}</span>:null}</button>)}
+            {([{id:'feed',label:'Available'},{id:'move',label:'Active'},{id:'log',label:'History'}] as const).map(item=><button key={item.id} id={`orders-${item.id}-tab`} type="button" aria-pressed={view===item.id} onClick={()=>setView(item.id)} className={cn('min-h-11 rounded-full text-sm font-semibold transition-colors duration-300',view===item.id?'bg-[#f59e0b] text-black':'text-zinc-300 hover:bg-zinc-800')}>{item.label}{item.id==='move'&&activeOrders.length>0?<span className="ml-1 inline-flex items-center gap-1 rounded-full bg-amber-950 px-1.5 text-xs text-amber-200"><span className={cn('active-order-dot',activePresentation.tabCue&&'active-order-pulse')} aria-hidden="true"/>{activeOrders.length}<span className="sr-only"> active orders</span></span>:null}</button>)}
           </div>
         </section>}
         <AnimatePresence mode="wait">
           <motion.div
             key={view}
-            initial={{ opacity: 0, x: 20 }}
+            initial={activePresentation.fullMap ? false : { opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
-            transition={{ duration: 0.2, ease: "easeOut" }}
-            className="pointer-events-auto"
+            exit={{ opacity: 0, x: activePresentation.fullMap ? 0 : -20 }}
+            transition={{ duration: activePresentation.fullMap ? 0 : 0.2, ease: "easeOut" }}
+            className={cn("pointer-events-auto",activePresentation.fullMap&&"absolute inset-0 w-full h-full")}
           >
             {view === 'dash' && (
               <Dashboard profile={profile} todayEarnings={history.filter(o=>isTodayLocal(o.updated_at)).reduce((sum,o)=>sum+Number(o.delivery_fee||0),0)} totalDeliveries={profile.total_deliveries} history={history}
@@ -5253,7 +5268,7 @@ export function App() {
             )}
             {view === 'move' && (
               activeOrders.length > 0 ? (
-                <div className="fixed inset-0 z-20 pointer-events-none flex flex-col">
+                <div className="absolute inset-0 z-20 pointer-events-none flex flex-col">
                   <div className="absolute top-4 left-4 z-[90] pointer-events-auto max-w-[51%]"><RiderStateStrip state={consoleState} compact/></div>
                   {/* Back to orders */}
                   <div className="absolute top-4 right-4 pointer-events-auto z-[90]">
@@ -5268,13 +5283,11 @@ export function App() {
                   <ActiveMissionView 
                     orders={activeOrders} 
                     onUpdateStatus={handleUpdateStatus} 
-                    onScreenTap={() => setIsGlobalNavVisible(prev => !prev)}
                     onShowTracking={(id) => {
                       setSelectedTrackingOrderId(id);
                       setView('tracking');
                     }}
                     profile={profile || undefined}
-                    isNavVisible={isGlobalNavVisible}
                     isHighContrastMode={isHighContrastMode}
                   />
                 </div>
@@ -5362,9 +5375,18 @@ export function App() {
         </AnimatePresence>
       </main>
 
+      {activePresentation.cornerCue && (
+        <button id="active-delivery-return" type="button" onClick={()=>setView('move')}
+          className="fixed right-3 sm:right-6 bottom-[max(6rem,calc(env(safe-area-inset-bottom)+5.5rem))] z-[65] min-h-12 rounded-full bg-zinc-950 border border-amber-500/60 shadow-lg text-amber-200 px-3 flex items-center gap-2 font-semibold text-xs pointer-events-auto">
+          <span className="active-order-pulse shrink-0" aria-hidden="true"/>
+          {activeOrders.length===1?'Active order':`${activeOrders.length} active orders`}
+          <ChevronRight size={16} aria-hidden="true"/>
+        </button>
+      )}
+
       {/* HUD Navigation */}
       <AnimatePresence>
-        {(view !== 'move' ? true : isGlobalNavVisible) && (
+        {!activePresentation.fullMap && (
           <motion.nav 
             initial={{ y: 100, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
@@ -5392,7 +5414,7 @@ export function App() {
                         : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/20"
                     )}
                   >
-                    {item.alert && <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-orange-500 rounded-full" />}
+                    {item.alert && <span className="absolute top-1.5 right-1.5 active-order-dot" aria-hidden="true" />}{item.alert&&<span className="sr-only">Active order available</span>}
                     <item.icon className={cn("icon-responsive-sm sm:w-5 sm:h-5 transition-transform duration-300", isActive && "fill-current scale-110")} />
                     <span className="text-xs font-semibold mt-1 tracking-tight truncate max-w-full px-0.5 leading-none">{item.label}</span>
 

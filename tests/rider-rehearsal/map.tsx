@@ -1,5 +1,5 @@
 import React from 'react';
-function SchematicMap(){return <div className="absolute inset-0 overflow-hidden bg-[#22272d]" aria-label="Illustrative demo map">
+function SchematicMap({onMapClick}:{onMapClick?:()=>void}={}){return <div className="absolute inset-0 overflow-hidden bg-[#22272d] pointer-events-auto" aria-label="Illustrative demo map" onClick={onMapClick}>
 <svg viewBox="0 0 400 270" preserveAspectRatio="xMidYMid slice" className="w-full h-full" aria-hidden="true">
 <rect width="400" height="270" fill="#232a30"/>
 <path d="M10 16H100V75H10ZM235 156H310V236H235Z" fill="#263c35"/>
@@ -15,6 +15,6 @@ export const Marker=()=>null;
 export const Source=()=>null;
 export const Layer=()=>null;
 export const NavigationControl=()=>null;
-export function AppMapBackground(){return <SchematicMap/>}
+export function AppMapBackground({onMapClick}:{onMapClick?:()=>void}){return <SchematicMap onMapClick={onMapClick}/>}
 export const HistoryMap=()=> <p className="p-3 text-xs text-zinc-400">Route not recorded in this demo.</p>;
 export const DashboardWeather=()=> <p className="p-3 text-xs text-zinc-400">Weather unavailable in offline demo.</p>;

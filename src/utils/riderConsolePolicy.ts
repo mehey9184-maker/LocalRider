@@ -26,3 +26,11 @@ export const RIDER_STATE_COPY: Record<RiderConsoleState, {title:string; detail:s
   approval: {title:'Approval required',detail:'Not taking orders',tone:'amber'},
   updating: {title:'Updating availability',detail:'Waiting for confirmation',tone:'amber'},
 };
+
+/** UI projection only; this never changes delivery authority or availability. */
+export function getRiderActivePresentation(view: string, activeCount: number) {
+  const hasActive = activeCount > 0;
+  const fullMap = hasActive && view === 'move';
+  const inOrderList = view === 'feed' || view === 'log';
+  return { fullMap, cornerCue: hasActive && !fullMap && !inOrderList, tabCue: hasActive && inOrderList };
+}

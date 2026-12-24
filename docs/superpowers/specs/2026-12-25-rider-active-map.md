@@ -1,0 +1,3 @@
+# Active delivery map and attention cues
+
+Owner request: during a delivery the map occupies the entire screen; a map tap or small dock reveals/collapses the bottom controls. An active order can be resumed from a corner cue when outside the Orders list; within Orders, the Active tab is highlighted until entered. Use a gentle 2.8s halo (not strobing), respect reduced motion, and display stable text and count. No new notification, provider requests, or order mutation from presentation changes. Keep the existing confirm, PIN, status, back and navigation actions, underlying server authority, original dark/amber identity, and the same isolated Cloudflare alias. Delivery remains off in Production.

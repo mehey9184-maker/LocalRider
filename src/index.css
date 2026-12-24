@@ -210,3 +210,31 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
     animation: none !important;
   }
 }
+
+/* Calm, legible active-delivery cue: one slow halo, stable text and no strobe. */
+.active-order-dot, .active-order-pulse {
+  display: inline-block;
+  position: relative;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fbbf24;
+  flex-shrink: 0;
+}
+.active-order-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 1px solid #fbbf24;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: rider-active-halo 2.8s ease-out infinite;
+}
+@keyframes rider-active-halo {
+  0%, 100% { transform: scale(1); opacity: 0; }
+  15% { opacity: .65; }
+  65%, 99% { transform: scale(1.85); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .active-order-pulse::after { animation: none !important; opacity: .75; }
+}

@@ -39,7 +39,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { 
 
   House, ClipboardList, UserRound, ArrowLeft,
-  Bike, 
+  Bike, ShoppingBag,
   Zap, 
   List, 
   Navigation, 
@@ -97,6 +97,7 @@ import { DeliveryPinModal } from './components/DeliveryPinModal';
 
 import { RiderOffers } from './components/RiderOffers';
 import { RiderHistory } from './components/RiderHistory';
+import {arrivalProximity,protectedActionCooldownMs} from './utils/riderArrival';
 import { DeliveryProgressSteps } from './components/DeliveryProgressSteps';
 import { RiderDeliveryDetails } from './components/RiderDeliveryDetails';
 import { riderFeeSummary, mustClearRiderReads, merchantNameForOrder, ledgerOrderForView } from './utils/riderOperations';
@@ -421,7 +422,7 @@ const ProfileCompletionView = ({
   );
 };
 
-const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, profile, isHighContrastMode, riderFix, gpsNow, readState, onRefresh }: {
+const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, profile, isHighContrastMode, riderFix, gpsNow, readState, onRefresh, onCheckPosition }: {
   orders: DeliveryOrder[], 
   onUpdateStatus: (id: string, status: DeliveryStatus, deliveryProof?: string) => Promise<boolean>;
   onShowTracking?: (id: string) => void;
@@ -431,9 +432,29 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
   gpsNow: number;
   readState: string;
   onRefresh: ()=>Promise<void>;
+  onCheckPosition: ()=>Promise<boolean>;
 }) => {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [chatOpen,setChatOpen]=useState(false);
+  const [checkingLocation,setCheckingLocation]=useState(false);
+  const [locationHelp,setLocationHelp]=useState(false);
+  const [actionFeedback,setActionFeedback]=useState<{orderId:string;phase:'working'|'done'|'failed';label:string}|null>(null);
+  const feedbackLock=useRef(false);
+  const feedbackTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;if(feedbackTimer.current)clearTimeout(feedbackTimer.current);};},[]);
+  const protectedAction=async(orderId:string,working:string,success:string,act:()=>Promise<boolean>|boolean)=>{
+    if(feedbackLock.current)return;
+    feedbackLock.current=true;
+    const started=Date.now();
+    setActionFeedback({orderId,phase:'working',label:working});
+    let ok:boolean;
+    try{ok=await act();}catch{ok=false;}
+    if(!mounted.current)return;
+    setActionFeedback({orderId,phase:ok?'done':'failed',label:ok?success:'Not confirmed'});
+    feedbackTimer.current=setTimeout(()=>{feedbackLock.current=false;setActionFeedback(null);},protectedActionCooldownMs(started,Date.now()));
+  };
+
   const reduceMotion = useReducedMotion();
   const toggleSheet = useCallback(() => setSheetOpen(open => !open), []);
   const closeSheet = () => {
@@ -465,6 +486,16 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
   const displayOrders = orders;
   const currentOrder = displayOrders[activeIndex] || displayOrders[0];
   const isPickedUp = currentOrder?.delivery_status === 'picked_up' || currentOrder?.delivery_status === 'delivering';
+  const needsShopArrival=Boolean(currentOrder?.delivery_status==='rider_assigned'&&!arrivedAtMerchant[currentOrder.id]);
+  const needsCustomerArrival=Boolean(currentOrder?.delivery_status==='delivering'&&!arrivedAtCustomer[currentOrder.id]);
+  const needsArrival=needsShopArrival||needsCustomerArrival;
+  const target=needsShopArrival?{latitude:currentOrder?.shop_lat,longitude:currentOrder?.shop_lng}:needsCustomerArrival?{latitude:currentOrder?.lat,longitude:currentOrder?.lng}:null;
+  const arrival=arrivalProximity(riderFix,target,gpsNow);
+  const arrivalLabel=needsShopArrival?'Arrived at shop':'Arrived at customer';
+  const arrivalDestination=needsShopArrival?'shop':'customer';
+  const currentFeedback=actionFeedback?.orderId===currentOrder?.id?actionFeedback:null;
+  const activeActionLabel=currentFeedback?.label??(needsArrival?arrivalLabel:!isPickedUp?'Confirm pickup':currentOrder?.delivery_status==='picked_up'?'Start delivery':'Confirm delivery');
+
   const buildNavigationUrl = (originLat: number, originLng: number, destLat: number, destLng: number, vehicleType: string) => {
     let travelMode = 'driving';
     if (vehicleType === 'Road' || vehicleType === 'MTB' || vehicleType === 'E-Bike') travelMode = 'bicycling';
@@ -603,40 +634,51 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
           <button type="button" onClick={()=>setChatOpen(true)} aria-label="Order chat" className="min-h-11 rounded-2xl bg-rider-raised border border-rider-outline px-3 flex items-center gap-2 text-sm font-semibold"><MessageSquare size={20} className="text-rider-action" aria-hidden="true"/> <span className="flex-1 text-left">Chat</span><span className="text-xs text-rider-secondary">3 participants</span><ChevronRight size={17} aria-hidden="true"/></button>
           <RiderDeliveryDetails key={currentOrder.id} order={currentOrder} pickedUp={isPickedUp}/>
           {isPickedUp&&onShowTracking&&<button type="button" className="min-h-11 text-sm text-rider-secondary underline" onClick={()=>onShowTracking(currentOrder.id)}>View tracking details</button>}
-          <div className="sticky bottom-0 bg-rider-surface pt-2">
-            <button disabled={readState!=='ready'}
+          <div className="sticky bottom-0 bg-rider-surface pt-2 space-y-2">
+            {needsArrival&&!currentFeedback&&<div className="rounded-xl bg-rider-raised border border-rider-outline p-3">
+              <div role="status" className="flex items-start gap-2 text-sm font-semibold">
+                <MapPin size={19} className={arrival.kind==='near'?'text-rider-positive shrink-0':'text-rider-warning shrink-0'} aria-hidden="true"/>
+                <span>{arrival.kind==='near'?(readState==='ready'?`Near the ${arrivalDestination} · arrival available`:'Nearby · reconnect to confirm'):arrival.kind==='far'?`Approach the ${arrivalDestination}`:arrival.kind==='no-target'?'Destination pin unavailable':arrival.kind==='uncertain'?'GPS accuracy too low for arrival':'Fresh GPS needed'}</span>
+              </div>
+              {arrival.kind==='far'&&arrival.distanceMeters!==undefined&&<p className="text-xs text-rider-secondary mt-1">About {Math.round(arrival.distanceMeters)} m away · arrival within 20 m</p>}
+              {arrival.kind!=='near'&&<div className="flex items-center gap-2 mt-1"><button type="button" className="min-h-11 text-xs font-bold text-rider-action underline disabled:opacity-50" disabled={checkingLocation||readState!=='ready'} onClick={async()=>{setCheckingLocation(true);try{await (arrival.kind==='no-target'?onRefresh():onCheckPosition());}finally{if(mounted.current)setCheckingLocation(false);}}}>{checkingLocation?'Checking…':arrival.kind==='no-target'?'Refresh delivery':'Check location'}</button><button type="button" className="min-h-11 text-xs font-semibold text-rider-secondary underline" aria-expanded={locationHelp} onClick={()=>setLocationHelp(v=>!v)}>GPS help</button></div>}
+              {locationHelp&&arrival.kind!=='near'&&<p className="text-xs text-rider-secondary">Check location permissions, move safely into an open area, or contact the shop/customer. If the pin is wrong, a verified manual arrival recovery is required; do not mark handover as complete.</p>}
+            </div>}
+            {(!needsArrival||arrival.kind==='near'||currentFeedback)&&<motion.button
+              type="button" disabled={readState!=='ready'||Boolean(actionFeedback)} aria-label={activeActionLabel} aria-busy={currentFeedback?.phase==='working'}
+              whileTap={reduceMotion?undefined:{scale:0.97}} transition={{duration:0.18}}
               className={cn(
-                "disabled:opacity-50 w-full py-5 rounded-2xl text-[14px] font-black uppercase tracking-widest italic font-headline transition-all active:scale-95 flex items-center justify-center gap-3",
-                "bg-rider-action hover:bg-rider-action-hover text-rider-action-ink border border-rider-action shadow-sm"
+                "disabled:opacity-80 w-full min-h-14 py-4 rounded-2xl text-sm font-bold uppercase tracking-wide font-headline transition-colors duration-300 flex items-center justify-center gap-2",
+                currentFeedback?.phase==='done'?"bg-rider-positive text-black":currentFeedback?.phase==='failed'?"bg-rider-negative-bg text-rider-negative border border-rider-negative/40":"bg-rider-action hover:bg-rider-action-hover text-rider-action-ink border border-rider-action shadow-sm"
               )}
               onClick={async () => {
-                if (!isPickedUp && !arrivedAtMerchant[currentOrder.id]) {
-                  setArrivedAtMerchant(prev => ({ ...prev, [currentOrder.id]: true }));
-                  audioSynth.playArrivedDestination();
-                  toast.info("Arrival noted on this device. Confirm pickup once you have the food.");
-                } else if (!isPickedUp && arrivedAtMerchant[currentOrder.id]) {
-                  if ('vibrate' in navigator) navigator.vibrate([100, 50, 100]);
-                  const confirmed = await onUpdateStatus(currentOrder.id, 'picked_up');
-                  if (confirmed) audioSynth.playArrivedDestination();
-                } else if (currentOrder.delivery_status === 'picked_up') {
-                  await onUpdateStatus(currentOrder.id, 'delivering');
-                } else if (!arrivedAtCustomer[currentOrder.id]) {
-                  setArrivedAtCustomer(prev => ({ ...prev, [currentOrder.id]: true }));
-                  toast.info('Arrival noted on this device. Confirm handover with the customer PIN or QR.');
-                } else {
-                  setPinModalOrderId(currentOrder.id);
-                  setPinModalOpen(true);
+                if(readState!=='ready'||feedbackLock.current)return;
+                const orderId=currentOrder.id;
+                if(needsArrival){
+                  if(arrivalProximity(riderFix,target,Date.now()).kind!=='near')return;
+                  await protectedAction(orderId,'Checking location…','Arrival noted',()=>{
+                    if(needsShopArrival)setArrivedAtMerchant(prev=>({...prev,[orderId]:true}));
+                    else setArrivedAtCustomer(prev=>({...prev,[orderId]:true}));
+                    audioSynth.playArrivedDestination();
+                    toast.info('Arrival noted on this device. Confirm handover separately.');
+                    return true;
+                  });
+                }else if(!isPickedUp&&arrivedAtMerchant[orderId]){
+                  await protectedAction(orderId,'Confirming pickup…','Pickup confirmed',async()=>{
+                    if('vibrate' in navigator)navigator.vibrate([100,50,100]);
+                    const confirmed=await onUpdateStatus(orderId,'picked_up');
+                    if(confirmed)audioSynth.playArrivedDestination();
+                    return confirmed;
+                  });
+                }else if(currentOrder.delivery_status==='picked_up'){
+                  await protectedAction(orderId,'Starting delivery…','Delivery started',()=>onUpdateStatus(orderId,'delivering'));
+                }else if(arrivedAtCustomer[orderId]){
+                  setPinModalOrderId(orderId);setPinModalOpen(true);
                 }
-              }}
-            >
-              {
-                !isPickedUp
-                  ? (!arrivedAtMerchant[currentOrder.id] ? "Arrived at shop" : "Confirm pickup")
-                  : currentOrder.delivery_status === 'picked_up' ? "Start delivery"
-                  : !arrivedAtCustomer[currentOrder.id] ? "Arrived at customer" : "Confirm delivery"
-              }
-            </button>
-
+              }}>
+              {currentFeedback?.phase==='working'?<Loader2 className={cn('size-5',!reduceMotion&&'animate-spin')} aria-hidden="true"/>:currentFeedback?.phase==='done'?<CheckCircle size={20} aria-hidden="true"/>:currentFeedback?.phase==='failed'?<ShieldAlert size={19} aria-hidden="true"/>:needsArrival?<MapPin size={20} aria-hidden="true"/>:!isPickedUp?<ShoppingBag size={20} aria-hidden="true"/>:<Navigation size={19} aria-hidden="true"/>}
+              <span role="status">{activeActionLabel}</span>
+            </motion.button>}
           </div>
         </motion.div>
         )}
@@ -2495,6 +2537,33 @@ export function App() {
 
   const isMockedRef = useRef(false);
   const lastLocalPosition = useRef<LocalRiderPosition | null>(null);
+  const explicitPositionPending=useRef(false);
+  const checkArrivalPosition=useCallback(async():Promise<boolean>=>{
+    if(!user||profileRef.current?.verification_status!=='approved'||document.hidden||!navigator.geolocation||explicitPositionPending.current)return false;
+    const uid=user.id,generation=readGate.current.generation();
+    explicitPositionPending.current=true;
+    try{
+      return await new Promise<boolean>(resolve=>{
+        navigator.geolocation.getCurrentPosition(position=>{
+          if(!currentSession(uid,generation)||document.hidden||profileRef.current?.verification_status!=='approved'){resolve(false);return;}
+          const native=position as GeolocationPosition&{mocked?:boolean;is_mocked?:boolean};
+          const fix:LocalRiderPosition={latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy:position.coords.accuracy,timestamp:position.timestamp,mocked:Boolean(native.mocked||native.is_mocked),heading:position.coords.heading,speed:position.coords.speed};
+          isMockedRef.current=fix.mocked;
+          if(!acceptLocalPosition(fix,null,Date.now(),false)){
+            lastLocalPosition.current=null;setLocalGps(null);resolve(false);return;
+          }
+          if(!lastLocalPosition.current||fix.timestamp>=lastLocalPosition.current.timestamp){
+            lastLocalPosition.current=fix;setLocalGps(fix);
+          }
+          resolve(true);
+        },()=>{
+          if(currentSession(uid,generation)){lastLocalPosition.current=null;setLocalGps(null);}
+          resolve(false);
+        },{enableHighAccuracy:true,timeout:12000,maximumAge:0});
+      });
+    }catch{return false;}
+    finally{explicitPositionPending.current=false;}
+  },[user,currentSession]);
   const hasWarnedLegacyOrderQueueRef = useRef(false);
   const warnAboutLegacyOrderQueue = useCallback(() => {
     const queuedActions = safeJsonParse<unknown[]>(localStorage.getItem('order_sync_queue'), []);
@@ -3224,7 +3293,7 @@ export function App() {
                   </div>
                   <ActiveMissionView 
                     orders={activeOrders.map(order=>({...order,restaurant_name:merchantNameForOrder(order,connections)}))}
-                    readState={isOffline?'unavailable':activeReadState} onRefresh={()=>fetchActiveOrdersAndHistory(false)}
+                    readState={isOffline?'unavailable':activeReadState} onRefresh={()=>fetchActiveOrdersAndHistory(false)} onCheckPosition={checkArrivalPosition}
                     onUpdateStatus={handleUpdateStatus} 
                     onShowTracking={(id) => {
                       setSelectedTrackingOrderId(id);

@@ -8,8 +8,14 @@ import '../../src/index.css';
 window.fetch=fixtureFetch;
 window.open=()=>null;
 // Synthetic fixture coordinates are never sent to a service; the map component is also replaced with an illustrative map.
-const demoPosition=()=>({coords:{latitude:-26,longitude:28,accuracy:15,altitude:null,altitudeAccuracy:null,heading:null,speed:null},timestamp:Date.now()} as unknown as GeolocationPosition);
-Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(success:PositionCallback)=>success(demoPosition()),watchPosition:(success:PositionCallback)=>{queueMicrotask(()=>success(demoPosition()));return 1;},clearWatch:()=>{}}});
+type DemoGps='far'|'shop'|'customer'|'weak';
+const demoPoints:Record<DemoGps,{latitude:number;longitude:number;accuracy:number}>={far:{latitude:-26.0006,longitude:28,accuracy:15},shop:{latitude:-26,longitude:28,accuracy:15},customer:{latitude:-26.0014,longitude:28,accuracy:5},weak:{latitude:-26,longitude:28,accuracy:45}};
+let demoGps:DemoGps='shop';
+let watchSequence=0;
+const watchers=new Map<number,PositionCallback>();
+const demoPosition=()=>({coords:{...demoPoints[demoGps],altitude:null,altitudeAccuracy:null,heading:null,speed:null},timestamp:Date.now()} as unknown as GeolocationPosition);
+const setDemoGps=(point:DemoGps)=>{demoGps=point;for(const callback of watchers.values())callback(demoPosition());};
+Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(success:PositionCallback)=>success(demoPosition()),watchPosition:(success:PositionCallback)=>{const id=++watchSequence;watchers.set(id,success);queueMicrotask(()=>watchers.get(id)?.(demoPosition()));return id;},clearWatch:(id:number)=>watchers.delete(id)}});
 Object.defineProperty(navigator,'share',{configurable:true,value:async()=>{throw new DOMException('Demo sharing disabled','AbortError')}});
 function Rehearsal(){
  const [result,setResult]=useState('No action yet');
@@ -23,6 +29,7 @@ function Rehearsal(){
  <button className={button} disabled={busy} onClick={()=>void run(()=>requestRiderConnection('001234'))}>Request shop</button>
  <button className={button} disabled={busy} onClick={()=>{approveShop();setResult('Demo shop approved');window.dispatchEvent(new Event('focus'));}}>Approve demo shop</button>
  <button className={button} disabled={busy} onClick={()=>void run(()=>setRiderAvailability(true))}>Go online</button>
+ <label className="flex items-center gap-1 text-xs text-zinc-300">Demo GPS <select aria-label="Simulated GPS" defaultValue="shop" className={button} onChange={e=>{const point=e.target.value as DemoGps;setDemoGps(point);setResult('Demo GPS: '+point);}}><option value="far">Far away</option><option value="shop">Near shop</option><option value="customer">Near customer</option><option value="weak">Weak GPS</option></select></label>
  <button className={button} disabled={busy} onClick={()=>void run(()=>claimDeliveryMission({order_id:'demo-order-01'}))}>Claim</button>
  <button className={button} disabled={busy} onClick={()=>void run(()=>markOrderPickedUp({order_id:'demo-order-01'}))}>Confirm pickup</button>
  <button className={button} disabled={busy} onClick={()=>void run(()=>markOrderDelivering({order_id:'demo-order-01'}))}>Start delivery</button>

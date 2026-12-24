@@ -11,12 +11,17 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await page.goto(origin+'/tests/rider-rehearsal.html',{waitUntil:'networkidle'});
  const click=async name=>{await page.getByRole('button',{name,exact:true}).first().click();await page.waitForTimeout(250);};
  const message=()=>page.locator('#fixture-result').innerText();
+ const gpsSelector=page.getByRole('combobox',{name:'Simulated GPS'});
+ const setGps=async value=>{await gpsSelector.selectOption(value);await page.waitForTimeout(250);};
  await click('Open demo account'); await page.waitForTimeout(650);
+ await page.locator('header details summary').click();
  // Skip or dismiss actual guide where visible; harness is separate and above the app.
- for(let i=0;i<2;i++){const skip=page.getByRole('button',{name:/^skip(?: tour)?$/i}).first();if(await skip.isVisible()){await skip.click({force:true});await page.waitForTimeout(350);}}
+ for(let i=0;i<2;i++){const skip=page.getByRole('button',{name:/^skip(?: tour)?$/i}).first();if(await skip.isVisible()){await skip.click();await page.waitForTimeout(350);}}
  // Fixture lifecycle rejects pending approval, wrong PIN and disabled writes.
+ await page.locator('header details summary').click();
  await click('Go online'); assert.match(await message(),/approval|required/i);
  await click('Approve demo rider');
+ await page.locator('header details summary').click();
  // Current real app UI should re-read profile and show approved offline state.
  const refresh=page.getByRole('button',{name:'Refresh status',exact:true}).first();
  if(await refresh.isVisible()) await refresh.click();
@@ -24,6 +29,7 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  assert.equal(await page.locator('main [data-map-state="placeholder"]').count(),1);
  const photo=page.locator('[data-home-photo] img');await photo.waitFor();
  await page.waitForFunction(()=>document.querySelector('[data-home-photo] img')?.naturalWidth>0);
+ await page.locator('header details summary').click();
  await click('Request shop'); await click('Approve demo shop');
  await page.locator('header details summary').click();
  // The actual availability button confirms the state via the real adapter and in-memory server.
@@ -86,6 +92,9 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
 
  // Claim through the actual app UI; only the fixture server handles writes.
  await page.locator('header details summary').click();
+ if(!await gpsSelector.isVisible())await page.locator('header details summary').click();
+ await setGps('far');
+ await page.locator('header details summary').click();
  await page.locator('#nav-feed').click();
  const offer=page.locator('[data-offer="demo-order-01"]');
  await offer.waitFor();
@@ -130,7 +139,9 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await page.screenshot({path:`/tmp/rider-active-map-${width}.png`});
  await dock.click();
  await sheet.waitFor({timeout:5000});
- assert.equal(await sheet.getByRole('button',{name:'Arrived at shop',exact:true}).isVisible(),true);
+ assert.equal(await sheet.getByRole('button',{name:'Arrived at shop',exact:true}).count(),0);
+ assert.match(await sheet.innerText(),/Approach the shop/);
+ await page.screenshot({path:`/tmp/rider-gps-far-${width}.png`});
  assert.match(await sheet.innerText(),/Pickup checklist/);
  const progress=sheet.getByLabel('Delivery Progress Steps');
  assert.equal(await progress.locator('[data-delivery-step="1"]').getAttribute('data-step-state'),'current');
@@ -148,6 +159,16 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await chat.getByRole('button',{name:'Rider',exact:true}).click();
  assert.match(await chat.innerText(),/Your order is ready/);
  assert.match(await chat.innerText(),/Thank you, I will wait near the entrance/);
+ assert.match(await chat.innerText(),/Lebo/);
+ assert.match(await chat.innerText(),/Sam/);
+ assert.match(await chat.innerText(),/Example kitchen/);
+ assert.equal(await chat.locator('[data-message-side="right"]').count(),1);
+ for(const role of ['Customer','Shop owner']){
+  await chat.getByRole('button',{name:role,exact:true}).click();
+  assert.equal(await chat.locator('[data-message-side="right"]').count(),1);
+  assert.equal(await chat.locator('[data-message-side="left"]').count(),2);
+ }
+ await chat.getByRole('button',{name:'Rider',exact:true}).click();
  await page.screenshot({path:`/tmp/rider-order-chat-${width}.png`});
  await chat.getByRole('button',{name:'Close order chat'}).click();
  await chat.waitFor({state:'hidden'});
@@ -163,7 +184,7 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  // Tapping the actual map opens the same controls, without any status mutation.
  await workspace.getByLabel('Illustrative demo map').click({position:{x:Math.round(width/2),y:300}});
  await sheet.waitFor({timeout:5000});
- assert.equal(await sheet.getByRole('button',{name:'Arrived at shop',exact:true}).isVisible(),true);
+ assert.equal(await sheet.getByRole('button',{name:'Arrived at shop',exact:true}).count(),0);
  await sheet.getByRole('button',{name:'Hide delivery controls'}).click();
  await sheet.waitFor({state:'detached'});
  await page.getByRole('button',{name:'Back to Orders'}).click();
@@ -171,14 +192,47 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await activeTab.waitFor({timeout:10000});
  assert.equal(await activeTab.locator('.active-order-pulse').count(),1);
  await page.screenshot({path:`/tmp/rider-active-tab-${width}.png`});
- await activeTab.click(); await dock.waitFor({timeout:5000});
+ // Arrival gate: explicitly change the fictional position, then check the real UI.
+ if(!await gpsSelector.isVisible())await page.locator('header details summary').click();
+ await click('Start delivery'); assert.match(await message(),/Cannot skip/);
+ await setGps('shop');
+ await page.locator('header details summary').click();
+ await activeTab.click(); await dock.waitFor({timeout:5000}); await dock.click();await sheet.waitFor();
+ const checkGps=sheet.getByRole('button',{name:'Check location',exact:true});
+ if(await checkGps.isVisible())await checkGps.click();
+ const arriveShop=sheet.getByRole('button',{name:'Arrived at shop',exact:true});
+ await arriveShop.waitFor({timeout:10000});
+ await page.screenshot({path:`/tmp/rider-gps-near-${width}.png`});
+ await arriveShop.click();
+ const noted=sheet.getByRole('button',{name:'Arrival noted',exact:true});await noted.waitFor();
+ assert.equal(await noted.isEnabled(),false);
+ const pickup=sheet.getByRole('button',{name:'Confirm pickup',exact:true});await pickup.waitFor();
+ const started=Date.now();await pickup.click();
+ const pending=sheet.getByRole('button',{name:'Confirming pickup…',exact:true});await pending.waitFor();
+ assert.equal(await pending.isEnabled(),false);
+ await page.screenshot({path:`/tmp/rider-pickup-working-${width}.png`});
+ const confirmed=sheet.getByRole('button',{name:'Pickup confirmed',exact:true});await confirmed.waitFor();
+ assert.equal(await confirmed.isEnabled(),false);
+ await page.screenshot({path:`/tmp/rider-pickup-confirmed-${width}.png`});
+ const startDelivery=sheet.getByRole('button',{name:'Start delivery',exact:true});await startDelivery.waitFor();
+ assert.ok(Date.now()-started>=1700,'protected pickup button unlocked too soon');
+ assert.equal(await sheet.locator('[data-delivery-step="2"]').getAttribute('data-step-state'),'current');
+ await startDelivery.click();
+ await sheet.getByRole('button',{name:'Delivery started',exact:true}).waitFor();
+ await sheet.getByText('Approach the customer',{exact:true}).waitFor({timeout:10000});
+ assert.equal(await sheet.getByRole('button',{name:'Arrived at customer',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Back to Orders'}).click();
+ if(!await gpsSelector.isVisible())await page.locator('header details summary').click();
+ await setGps('customer');
+ await page.locator('header details summary').click();
+ await activeTab.click();await dock.waitFor();await dock.click();await sheet.waitFor();
+ if(await checkGps.isVisible())await checkGps.click();
+ const arriveCustomer=sheet.getByRole('button',{name:'Arrived at customer',exact:true});await arriveCustomer.waitFor({timeout:10000});
+ await arriveCustomer.click();
+ await sheet.getByRole('button',{name:'Confirm delivery',exact:true}).waitFor({timeout:10000});
  await page.getByRole('button',{name:'Back to Orders'}).click();
  await page.locator('#nav-dash').click(); await returnCue.waitFor();
- await page.locator('header details summary').click();
-
- await click('Start delivery'); assert.match(await message(),/Cannot skip/);
- await click('Confirm pickup'); assert.match(await message(),/picked_up/);
- await click('Start delivery'); assert.match(await message(),/delivering/);
+ if(!await page.getByRole('textbox',{name:'Demo PIN'}).isVisible())await page.locator('header details summary').click();
  await page.getByRole('textbox',{name:'Demo PIN'}).fill('0000');await click('Complete');assert.match(await message(),/Incorrect demo PIN/);
  await page.getByRole('textbox',{name:'Demo PIN'}).fill('1234');await click('Disable demo writes');await click('Complete');assert.match(await message(),/not enabled/);
  await click('Enable demo writes');await click('Complete');assert.match(await message(),/delivered/);

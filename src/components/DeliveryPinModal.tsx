@@ -18,7 +18,11 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
   const [mode, setMode] = useState<'keypad' | 'qr'>('keypad');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [retryLocked,setRetryLocked]=useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const submittingRef=useRef(false);
+  const retryTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  useEffect(()=>()=>{if(retryTimer.current)clearTimeout(retryTimer.current);},[]);
 
   useEffect(() => {
     if (isOpen && mode === 'keypad') {
@@ -28,7 +32,9 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
   }, [isOpen, mode]);
 
   const submitProof = async (proof: string) => {
-    if (isSubmitting) return;
+    if (submittingRef.current) return;
+    submittingRef.current=true;
+    const start=Date.now();
     setIsSubmitting(true);
     setError('');
     let accepted: boolean;
@@ -36,10 +42,10 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
       accepted = await onSubmit(proof.trim());
     } catch {
       accepted = false;
-    } finally {
-      setIsSubmitting(false);
     }
     if (accepted) return;
+    setIsSubmitting(false);setRetryLocked(true);
+    retryTimer.current=setTimeout(()=>{submittingRef.current=false;setRetryLocked(false);},Math.max(500,2000-(Date.now()-start)));
     setError('The server did not confirm this delivery. Check the code and try again.');
     if ('vibrate' in navigator) navigator.vibrate([200, 100, 200]);
     setPin('');
@@ -184,11 +190,11 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
                 </div>
                 <button
                   type="button"
-                  disabled={pin.length !== 4 || isSubmitting}
+                  disabled={pin.length !== 4 || isSubmitting || retryLocked}
                   onClick={() => void submitProof(pin)}
                   className="mt-5 w-full min-h-12 rounded-xl bg-[#f59e0b] px-4 py-3 text-sm font-black uppercase tracking-wider text-black transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {isSubmitting ? 'Confirming with LocalEats…' : 'Confirm delivery'}
+                  {isSubmitting ? 'Confirming with LocalEats…' : retryLocked?'Check the code…':'Confirm delivery'}
                 </button>
               </div>
             ) : (

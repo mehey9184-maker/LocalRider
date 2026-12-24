@@ -1,5 +1,5 @@
 export type ChatRole='rider'|'customer'|'merchant';
-export type OrderChatMessage={id:string;role:ChatRole;text:string;createdAt:string};
+export type OrderChatMessage={id:string;role:ChatRole;displayName:string;text:string;createdAt:string};
 export interface OrderChatProvider {
  mode:'unavailable'|'rehearsal';
  read(orderId:string):Promise<OrderChatMessage[]>;

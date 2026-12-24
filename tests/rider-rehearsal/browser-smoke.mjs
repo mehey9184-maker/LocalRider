@@ -16,7 +16,44 @@ for(const width of [320,390,1440]){
  for(let i=0;i<2;i++){const skip=page.getByRole('button',{name:/^skip(?: tour)?$/i}).first();if(await skip.isVisible()){await skip.click({force:true});await page.waitForTimeout(350);}}
  // Fixture lifecycle rejects pending approval, wrong PIN and disabled writes.
  await click('Go online'); assert.match(await message(),/approval|required/i);
- await click('Approve demo rider'); await click('Request shop'); await click('Approve demo shop'); await click('Go online'); assert.match(await message(),/Confirmed/);
+ await click('Approve demo rider');
+ // Current real app UI should re-read profile and show approved offline state.
+ const refresh=page.getByRole('button',{name:'Refresh status',exact:true}).first();
+ if(await refresh.isVisible()) await refresh.click();
+ await page.locator('main [data-rider-state="offline"]').waitFor({timeout:10000});
+ assert.equal(await page.locator('main [data-map-state="placeholder"]').count(),1);
+ await click('Request shop'); await click('Approve demo shop');
+ await page.locator('header details summary').click();
+ // The actual availability button confirms the state via the real adapter and in-memory server.
+ await page.locator('#dash-online-btn').click();
+ await page.locator('main [data-rider-state="online"]').waitFor({timeout:10000});
+ await page.locator('main [data-map-state="device-map"]').waitFor({timeout:10000});
+ assert.equal(await page.locator('nav button[id^="nav-"]').count(),3);
+ await page.screenshot({path:`/tmp/rider-home-online-${width}.png`,fullPage:false});
+ // Connection loss is not the same as voluntarily going offline.
+ await context.setOffline(true);
+ await page.locator('main [data-rider-state="disconnected"]').waitFor({timeout:10000});
+ assert.equal(await page.locator('#dash-online-btn').isDisabled(),true);
+ assert.equal(await page.locator('main [data-map-state="placeholder"]').count(),1);
+ await page.screenshot({path:`/tmp/rider-disconnected-${width}.png`,fullPage:false});
+ await context.setOffline(false);
+ await page.locator('main [data-rider-state="online"]').waitFor({timeout:10000});
+ await page.locator('#nav-feed').click();
+ await page.locator('#orders-log-tab').waitFor();
+ await page.locator('#orders-log-tab').click();
+ assert.equal(await page.locator('#nav-feed').getAttribute('aria-current'),'page');
+ await page.locator('#orders-feed-tab').click();
+ await page.locator('#nav-dash').click();
+ await page.locator('#dash-online-btn').waitFor();
+ await page.locator('#dash-online-btn').click();
+ await page.locator('main [data-rider-state="offline"]').waitFor({timeout:10000});
+ await page.waitForTimeout(500);
+ assert.equal(await page.getByText('A new order is available in your area.',{exact:true}).isVisible(),false);
+ await page.screenshot({path:`/tmp/rider-home-offline-${width}.png`,fullPage:false});
+ await page.locator('#dash-online-btn').click();
+ await page.locator('main [data-rider-state="online"]').waitFor({timeout:10000});
+ await page.locator('header details summary').click();
+
  await click('Claim'); assert.match(await message(),/rider_assigned/);
  await click('Start delivery'); assert.match(await message(),/Cannot skip/);
  await click('Confirm pickup'); assert.match(await message(),/picked_up/);
@@ -25,11 +62,11 @@ for(const width of [320,390,1440]){
  await page.getByRole('textbox',{name:'Demo PIN'}).fill('1234');await click('Disable demo writes');await click('Complete');assert.match(await message(),/not enabled/);
  await click('Enable demo writes');await click('Complete');assert.match(await message(),/delivered/);
  await page.waitForTimeout(1200);
- await page.locator('header details summary').click(); const nav=page.locator('#nav-log');if(await nav.isVisible()){await nav.click({timeout:5000});await page.waitForTimeout(500);}
+ await page.locator('header details summary').click(); const nav=page.locator('#nav-feed');if(await nav.isVisible()){await nav.click({timeout:5000});await page.locator('#orders-log-tab').click();await page.waitForTimeout(500);}
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
  await page.screenshot({path:`/tmp/rider-rehearsal-${width}.png`,fullPage:false});
  assert.deepEqual(external,[],JSON.stringify(external));assert.deepEqual(errors,[],JSON.stringify(errors));assert.equal(overflow,false);
- console.log(`${width}px: full fixture transport lifecycle passed, no external traffic or JS errors, overflow=${overflow}`);
+ console.log(`${width}px: actual three-tab status, map/reconnect and fixture delivery lifecycle passed, no external traffic or JS errors, overflow=${overflow}`);
  await context.close();
 }
 await browser.close();

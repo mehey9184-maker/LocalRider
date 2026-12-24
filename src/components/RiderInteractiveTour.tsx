@@ -39,7 +39,7 @@ const TOUR_STEPS: TourStep[] = [
     tapTargetLabel: "Toggle Online"
   },
   {
-    targetId: "dash-stats-panel",
+    targetId: "toggle-stats-btn",
     title: "Check your activity",
     desc: "Review recorded delivery fees and completed deliveries. Activity is not a payout confirmation.",
     view: 'dash',
@@ -55,20 +55,20 @@ const TOUR_STEPS: TourStep[] = [
     tapTargetLabel: "Markets Tab"
   },
   {
-    targetId: "nav-move",
+    targetId: "orders-move-tab",
     title: "Follow an active delivery",
     desc: "Review an active delivery, its confirmed status and the next step.",
-    view: 'move',
+    view: 'feed',
     arrowDir: 'top',
-    tapTargetLabel: "Active HUD Tab"
+    tapTargetLabel: "Active orders"
   },
   {
-    targetId: "preferred-shop-link-btn",
+    targetId: "nav-hub",
     title: "Connect a preferred shop",
-    desc: "Preferred-shop pairing is optional. It does not control your LocalEats platform verification or Go Online eligibility.",
-    view: 'dash',
+    desc: "Open Profile to link a preferred shop. Pairing is optional. It does not control your LocalEats platform verification or Go Online eligibility.",
+    view: 'hub',
     arrowDir: 'top',
-    tapTargetLabel: "Preferred Shop Link"
+    tapTargetLabel: "Profile"
   },
   {
     targetId: "nav-hub",

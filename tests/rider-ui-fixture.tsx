@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Dashboard } from '../src/components/Dashboard';
+import {AppMapBackground as DemoMap} from './rider-rehearsal/map';
 import { ProfileOnboarding } from '../src/components/ProfileOnboarding';
 import { OrderCardSkeleton } from '../src/components/ShimmerSkeleton';
 import { StatusBadge } from '../src/components/StatusBadge';
@@ -48,7 +49,7 @@ function Fixture() {
         <button className="min-h-11 px-3 rounded-xl bg-zinc-800 font-semibold text-sm" onClick={()=>setDisplay('dashboard')}>Dashboard</button>
       </div>
     </header>
-    {display==='dashboard' ? <Dashboard profile={profile} todayEarnings={22.5} totalDeliveries={1} history={history} connectionCount={0} onToggleOnline={()=>{if(verification==='approved'||online)setOnline(v=>!v);}} setView={()=>setDisplay('history')} cashOnHand={40}/> : display==='history' ? <section className="max-w-5xl mx-auto p-4 space-y-4" aria-label="Fictional history"><h2 className="text-lg font-bold">History</h2><p>Example delivery · R22.50 delivery fee</p><div className="flex flex-wrap gap-2">{statuses.map(status=><StatusBadge key={status} status={status}/>)}</div></section> : <div className="max-w-lg p-4 mx-auto"><p role="status" className="mb-4 text-sm font-semibold">Loading example delivery…</p><OrderCardSkeleton/><div className="mt-3"><OrderCardSkeleton isHighContrastMode/></div></div>}
+    {display==='dashboard' ? <Dashboard profile={profile} map={online?<DemoMap/>:null} todayEarnings={22.5} totalDeliveries={1} history={history} connectionCount={0} onToggleOnline={()=>{if(verification==='approved'||online)setOnline(v=>!v);}} setView={()=>setDisplay('history')} cashOnHand={40}/> : display==='history' ? <section className="max-w-5xl mx-auto p-4 space-y-4" aria-label="Fictional history"><h2 className="text-lg font-bold">History</h2><p>Example delivery · R22.50 delivery fee</p><div className="flex flex-wrap gap-2">{statuses.map(status=><StatusBadge key={status} status={status}/>)}</div></section> : <div className="max-w-lg p-4 mx-auto"><p role="status" className="mb-4 text-sm font-semibold">Loading example delivery…</p><OrderCardSkeleton/><div className="mt-3"><OrderCardSkeleton isHighContrastMode/></div></div>}
     {guide && <ProfileOnboarding mode={guide} onComplete={()=>setGuide(null)}/>}
   </>;
 }

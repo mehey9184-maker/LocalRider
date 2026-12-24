@@ -57,7 +57,6 @@ import {
   Globe,
   ShieldAlert,
   QrCode,
-  Users,
   Link2,
   Radar,
   WifiOff,
@@ -70,13 +69,8 @@ import {
   X,
   Mic,
   MicOff,
-  Target,
   EyeOff,
-  Phone,
-  ExternalLink,
-  Navigation2,
   HelpCircle,
-  Copy,
   Check,
   Download,
   Trash2,
@@ -89,20 +83,17 @@ import {
   Sun,
   MessageSquare,
   BellRing,
-  PhoneCall,
   CloudLightning,
   Package,
   Volume2,
   Calendar,
-  Key,
   Camera,
   Loader2
 } from 'lucide-react';
-import { uploadDeliveryProofPhoto } from './lib/storage';
 import MapboxMap, { Marker } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Toaster, toast } from 'sonner';
-import { getSupabase, getFreshChannel, isSupabaseMocked } from './lib/supabase';
+import { createRiderReadGate, acceptLocalPosition, shouldWatchRider, shouldRefreshRider, type LocalRiderPosition, riderOrderForView, formatRiderDistance } from './utils/riderRuntimePolicy';
 import {
   createUserWithEmailAndPassword,
   getAuth,
@@ -114,11 +105,7 @@ import {
   type User as FirebaseUser,
 } from 'firebase/auth';
 import { getErrorMessage } from './lib/errorHandling';
-import {
-  getFirebaseApp,
-  registerAndSyncPushToken,
-  onForegroundMessage
-} from './lib/firebase';
+import { getFirebaseApp } from './lib/firebase';
 import { User } from '@supabase/supabase-js';
 import { RiderProfile, DeliveryOrder, UserVehicle, DeliveryStatus, ShopConnection, AppView, WeatherData, type RiderVerificationStatus } from './types';
 import { canToggleRiderAvailability, getRiderVerificationView } from './utils/riderVerification';
@@ -133,7 +120,6 @@ import { Dashboard } from './components/Dashboard';
 import {
   safeJsonParse,
   isTodayLocal,
-  fetchWithRetry,
   useBatteryStatus,
   getMerchantHeartbeatStatus,
   getRandomHost,
@@ -183,11 +169,6 @@ import {
   Bar,
   YAxis
 } from 'recharts';
-
-// --- FCM Push Token Subscription Helper ---
-const subscribeToPushNotifications = async (userId: string) => {
-  return await registerAndSyncPushToken(userId);
-};
 
 // --- Auth Views ---
 
@@ -240,22 +221,6 @@ const HorizontalScrollHint = ({ children, className, noPadding = false }: { chil
     </div>
   );
 };
-
-interface SavedProfile {
-  id: string;
-  email: string;
-  name: string;
-  full_name: string;
-  photo_url?: string;
-  phone: string;
-  vehicle_type: UserVehicle;
-  verification_status?: string;
-  total_earnings?: number;
-  total_deliveries?: number;
-  active_points?: number;
-  rating?: number;
-  lastUsedAt: number;
-}
 
 const mapFirebaseUser = (firebaseUser: FirebaseUser): User => ({
   id: firebaseUser.uid,
@@ -348,7 +313,7 @@ const AuthView = () => {
             </div>
             <h1 className="text-3xl font-headline font-black tracking-tighter italic uppercase leading-none font-sans">
               Local<span className="text-[#f59e0b]">Eats</span><br/>
-              <span className="text-lg opacity-50 tracking-wide lowercase italic font-light">{isSignUp ? 'New Account Registration' : 'Rider Logistics Terminal'}</span>
+              <span className="text-lg opacity-50 tracking-wide lowercase italic font-light">{isSignUp ? 'Create your rider account' : 'Rider sign in'}</span>
             </h1>
           </div>
 
@@ -474,7 +439,7 @@ const AuthView = () => {
 
 
 const getDistanceBetween = (lat1?: number, lon1?: number, lat2?: number, lon2?: number): number => {
-  if (!lat1 || !lon1 || !lat2 || !lon2) return 0;
+  if (lat1 == null || lon1 == null || lat2 == null || lon2 == null || ![lat1,lon1,lat2,lon2].every(Number.isFinite)) return NaN;
   const R = 6371; // km
   const dLat = (lat2 - lat1) * Math.PI / 180;
   const dLon = (lon2 - lon1) * Math.PI / 180;
@@ -568,7 +533,7 @@ const RouteMiniMap = ({
         mapStyle={isHighContrastMode 
           ? CARTO_LIGHT_RASTER
           : CARTO_DARK_RASTER}
-        attributionControl={false}
+        attributionControl={true}
         className={isHighContrastMode ? "brightness-[1.2] contrast-[1.1] saturate-[1.0]" : "brightness-[1.1] contrast-[0.95] saturate-[0.85]"}
         style={{ width: '100%', height: '100%' }}
         transformRequest={(url, resourceType) => {
@@ -713,8 +678,8 @@ const OrdersFeed = React.memo(({
 
     result = [...result].sort((a, b) => {
       // Optimal algorithm: Sort to prioritize tasks with the lowest combination score of distance and ETA
-      const distA = Number(a.distance_km || 0);
-      const distB = Number(b.distance_km || 0);
+      const distA = Number.isFinite(Number(a.distance_km)) && a.distance_km != null ? Number(a.distance_km) : Infinity;
+      const distB = Number.isFinite(Number(b.distance_km)) && b.distance_km != null ? Number(b.distance_km) : Infinity;
       const etaA = a.distance_km ? (distA / 20) * 60 : 0;
       const etaB = b.distance_km ? (distB / 20) * 60 : 0;
       
@@ -1068,7 +1033,7 @@ const OrdersFeed = React.memo(({
           <AnimatePresence mode="popLayout">
             {filteredAndSortedOrders.map(order => {
               const riderToShopDist = getDistanceBetween(riderLat, riderLng, order.shop_lat, order.shop_lng);
-              const shopToCustomerDist = Number(order.distance_km || 0);
+              const shopToCustomerDist = order.distance_km == null ? NaN : Number(order.distance_km);
               const totalTripDist = riderToShopDist + shopToCustomerDist;
               const isNew = newOrderIds.has(order.id);
 
@@ -1096,34 +1061,9 @@ const OrdersFeed = React.memo(({
                   ref={el => scrollRefs.current[order.id] = el}
                   onClick={() => setHighlightedOrderId(order.id)}
                 >
-                {/* Revealed Quick Actions */}
-                <div className="absolute inset-0 flex items-center justify-end px-6 gap-3 bg-zinc-900 border border-zinc-800 rounded-[2rem]">
-                  <button 
-                    onClick={() => window.open(`tel:${order.phone}`, '_self')}
-                    className="w-12 h-12 bg-emerald-600 text-white rounded-2xl flex items-center justify-center shadow-lg active:scale-90 transition-transform"
-                  >
-                    <Phone size={20} />
-                  </button>
-                  <button 
-                     onClick={() => window.open(`https://www.google.com/maps/dir/?api=1&destination=${order.shop_lat},${order.shop_lng}`, '_blank')}
-                     className="w-12 h-12 bg-blue-600 text-white rounded-2xl flex items-center justify-center shadow-lg active:scale-90 transition-transform"
-                  >
-                    <Navigation2 size={20} />
-                  </button>
-                  <button 
-                     onClick={() => toast.info(`Merchant Info: ${order.restaurant_name}`)}
-                     className="w-12 h-12 bg-zinc-700 text-white rounded-2xl flex items-center justify-center shadow-lg active:scale-90 transition-transform"
-                  >
-                    <ExternalLink size={20} />
-                  </button>
-                </div>
-
                 <motion.div
                   layout
-                  drag="x"
-                  dragConstraints={{ left: -180, right: 0 }}
-                  dragElastic={0.1}
-                  className="relative bg-black z-10 cursor-grab active:cursor-grabbing"
+                  className="relative bg-black z-10 "
                 >
                   <BentoCard 
                     className={cn(
@@ -1182,13 +1122,13 @@ const OrdersFeed = React.memo(({
                              </div>
                            )}
                            <div className="bg-zinc-800/50 border border-white/5 px-2 py-1 rounded-full flex items-center gap-1">
-                              <span className="text-[8px] font-black text-zinc-500 uppercase tracking-widest">Swipe for actions</span>
+                              <span className="text-[10px] font-semibold text-zinc-400">Delivery details</span>
                               <ArrowRight size={8} className="text-zinc-500" />
                            </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 mb-2">
                           <h3 className="text-2xl font-headline font-black italic text-white uppercase tracking-tight leading-none">
-                            {order.restaurant_name || 'Merchant-X'}
+                            {order.restaurant_name || 'Shop details unavailable'}
                           </h3>
                           {(() => {
                             const hb = getMerchantHeartbeatStatus(order.shop_updated_at);
@@ -1205,7 +1145,7 @@ const OrdersFeed = React.memo(({
                         <div className="flex flex-col gap-1.5">
                           <div className="flex items-center gap-2 text-zinc-400">
                             <MapPin className="w-4 h-4 text-[#f59e0b] shrink-0" />
-                            <span className="text-xs font-bold truncate max-w-[200px]">{order.address}, {order.city}</span>
+                            <span className="text-xs font-bold truncate max-w-[200px]">{[order.address, order.city].filter(Boolean).join(', ') || 'Location unavailable'}</span>
                           </div>
                           <div className="flex items-center gap-4 text-zinc-500">
                             <div className="flex flex-col gap-1">
@@ -1213,7 +1153,7 @@ const OrdersFeed = React.memo(({
                               <div className="flex items-center gap-1.5">
                                 <Navigation className="w-3.5 h-3.5 text-orange-600" />
                                 <span className="text-[11px] font-black italic text-orange-600 uppercase tracking-widest">
-                                  {riderToShopDist > 0 ? `${riderToShopDist.toFixed(1)} KM` : `${Number(order.distance_km || 0).toFixed(1)} KM`}
+                                  {formatRiderDistance(riderToShopDist)}
                                 </span>
                               </div>
                             </div>
@@ -1223,45 +1163,17 @@ const OrdersFeed = React.memo(({
                               <div className="flex items-center gap-1.5 bg-zinc-900 border border-zinc-800 px-2 py-0.5 rounded-md">
                                  <Activity size={10} className="text-emerald-500 animate-pulse" />
                                  <span className="text-[9px] font-black text-emerald-400 uppercase tracking-tighter">
-                                   {(() => {
-                                      const isCustomerLeg = order.delivery_status === 'picked_up' || order.delivery_status === 'delivering';
-                                      let totalDist = Number(order.distance_km || 1);
-
-                                      if (isCustomerLeg && riderLat && riderLng && order.lat && order.lng) {
-                                        totalDist = getDistanceBetween(riderLat, riderLng, order.lat, order.lng);
-                                      } else if (order.delivery_status === 'rider_assigned' && riderLat && riderLng && order.shop_lat && order.shop_lng && order.lat && order.lng) {
-                                        totalDist = getDistanceBetween(riderLat, riderLng, order.shop_lat, order.shop_lng) + getDistanceBetween(order.shop_lat, order.shop_lng, order.lat, order.lng);
-                                      }
-
-                                      const etaMinutes = Math.max(1, Math.ceil((totalDist / 20) * 60));
-                                      return `${etaMinutes}M ETA`;
-                                   })()}
+                                   Route estimate unavailable
                                  </span>
                               </div>
                             </div>
                           </div>
                         </div>
                       </div>
-                      <div className="text-right group/fee relative cursor-help">
-                        <div className="text-[8px] font-black uppercase tracking-widest text-zinc-500 mb-0.5">EXPECTED FARE</div>
-                        <div className="text-2xl font-headline font-black italic text-[#f59e0b] tracking-tighter">R{Number(order.delivery_fee || 0).toFixed(2)}</div>
-                        <div className="absolute right-0 top-full mt-2 w-48 bg-zinc-800 border border-zinc-700 rounded-lg p-3 shadow-2xl opacity-0 group-hover/fee:opacity-100 pointer-events-none transition-opacity z-50 text-left">
-                          <p className="text-[10px] text-zinc-400 font-bold mb-2 uppercase tracking-widest">Fee Breakdown</p>
-                          <div className="flex justify-between text-xs mb-1"><span className="text-zinc-500">Base Pay</span><span className="text-white font-mono">R15.00</span></div>
-                          <div className="flex justify-between text-xs mb-1"><span className="text-zinc-500">Distance</span><span className="text-white font-mono">R{(Number(order.distance_km || 1) * 5).toFixed(2)}</span></div>
-                          {order.surge_multiplier && order.surge_multiplier > 1 && (
-                            <div className="flex justify-between text-xs mt-1 pt-1 border-t border-zinc-700 text-[#f59e0b]">
-                              <span className="font-bold">Surge ({order.surge_multiplier.toFixed(1)}x)</span>
-                              <span className="font-mono">R{((Number(order.delivery_fee) || 0) - (15 + Number(order.distance_km || 1) * 5)).toFixed(2)}</span>
-                            </div>
-                          )}
-                        </div>
-                        <div className={cn(
-                          "mt-1 px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-widest text-center",
-                          order.delivery_fee > 5 ? "bg-orange-500/20 text-orange-400 border border-orange-500/30" : "bg-green-500/20 text-green-400 border border-green-500/30"
-                        )}>
-                          {order.delivery_fee > 5 ? "Zone B Payout" : "Zone A Payout"}
-                        </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-[10px] font-semibold text-zinc-400">Delivery fee</div>
+                        <div className="text-xl font-bold text-[#f59e0b]">{Number.isFinite(Number(order.delivery_fee)) && order.delivery_fee != null ? `R${Number(order.delivery_fee).toFixed(2)}` : 'Unavailable'}</div>
+                        <p className="text-[10px] text-zinc-400">Not a payout confirmation</p>
                       </div>
                     </div>
 
@@ -1272,7 +1184,7 @@ const OrdersFeed = React.memo(({
                       </div>
                       <div className="flex items-center justify-between text-[9px] font-black text-zinc-500 uppercase tracking-widest mb-4 italic">
                         <span>Map Routing</span>
-                        <span className="text-[#f59e0b] font-mono">Total: {(totalTripDist > 0 ? totalTripDist : shopToCustomerDist).toFixed(1)} KM</span>
+                        <span className="text-[#f59e0b] font-mono">Total: {formatRiderDistance(totalTripDist)}</span>
                       </div>
                       <div className="relative flex items-center justify-between px-3 pt-2">
                         {/* Connection dashed line */}
@@ -1290,7 +1202,7 @@ const OrdersFeed = React.memo(({
                         {/* Connection Leg 1 info */}
                         <div className="flex flex-col items-center z-10 mx-0.5">
                           <span className="text-[9px] font-mono font-black text-zinc-400 px-2 py-0.5 bg-zinc-900 border border-zinc-800 rounded-md">
-                            {riderToShopDist > 0 ? `${riderToShopDist.toFixed(1)} km` : "Locating"}
+                            {riderToShopDist > 0 ? `${formatRiderDistance(riderToShopDist)}` : "Locating"}
                           </span>
                         </div>
 
@@ -1306,7 +1218,7 @@ const OrdersFeed = React.memo(({
                         {/* Connection Leg 2 info */}
                         <div className="flex flex-col items-center z-10 mx-0.5">
                           <span className="text-[9px] font-mono font-black text-zinc-400 px-2 py-0.5 bg-zinc-900 border border-zinc-800 rounded-md">
-                            {shopToCustomerDist.toFixed(1)} km
+                            {formatRiderDistance(shopToCustomerDist)}
                           </span>
                         </div>
 
@@ -1494,7 +1406,7 @@ const SimpleMap = ({ lat, lng, isHighContrastMode }: { lat?: number, lng?: numbe
         mapStyle={isHighContrastMode 
           ? CARTO_LIGHT_RASTER
           : CARTO_DARK_RASTER}
-        attributionControl={false}
+        attributionControl={true}
         className={isHighContrastMode ? "brightness-[1.2] contrast-[1.1] saturate-[1.0]" : "brightness-[1.05] contrast-[0.95] saturate-[0.8]"}
         style={{ width: '100%', height: '100%' }}
         transformRequest={(url, resourceType) => {
@@ -1515,7 +1427,7 @@ const SimpleMap = ({ lat, lng, isHighContrastMode }: { lat?: number, lng?: numbe
   );
 };
 
-const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onShowTracking, profile, isNavVisible, isHighContrastMode, cashOnHand, onDepositCash }: { 
+const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onShowTracking, profile, isNavVisible, isHighContrastMode }: {
   orders: DeliveryOrder[], 
   onUpdateStatus: (id: string, status: DeliveryStatus, deliveryProof?: string) => Promise<boolean>;
   onScreenTap?: () => void;
@@ -1523,8 +1435,6 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
   profile?: RiderProfile;
   isNavVisible?: boolean;
   isHighContrastMode?: boolean;
-  cashOnHand?: number;
-  onDepositCash?: () => void;
 }) => {
   const [sortMethod, setSortMethod] = useState<'default' | 'optimized'>('default');
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
@@ -1537,19 +1447,8 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
   const [routeDistance, setRouteDistance] = useState(0);
   const [arrivedAtCustomer, setArrivedAtCustomer] = useState<Record<string, boolean>>({});
   const [arrivedAtMerchant, setArrivedAtMerchant] = useState<Record<string, boolean>>({});
-  const [showCipherModal, setShowCipherModal] = useState(false);
-  const [handshakeCipherInput, setHandshakeCipherInput] = useState('');
-  const [cashCollected, setCashCollected] = useState<Record<string, boolean>>({});
-  const [delayedOrders, setDelayedOrders] = useState<Record<string, boolean>>({});
-  const [uploadingProofId, setUploadingProofId] = useState<string | null>(null);
-  const [deliveryProofs, setDeliveryProofs] = useState<Record<string, string>>({});
-  const [showDelayModal, setShowDelayModal] = useState(false);
-  const [delayReason, setDelayReason] = useState<string>('');
   const [isForceDeviated, setIsForceDeviated] = useState(false);
 
-  const [showLandmarkModal, setShowLandmarkModal] = useState(false);
-  const [landmarkAddress, setLandmarkAddress] = useState('');
-  const [landmarkSuggestion, setLandmarkSuggestion] = useState('');
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pinModalOrderId, setPinModalOrderId] = useState<string | null>(null);
@@ -1563,7 +1462,6 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
       setShowSuccessOverlay(false);
       setArrivedAtCustomer(prev => ({ ...prev, [orderId]: false }));
       setArrivedAtMerchant(prev => ({ ...prev, [orderId]: false }));
-      setCashCollected(prev => ({ ...prev, [orderId]: false }));
     }, 3000);
     return true;
   };
@@ -1626,9 +1524,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
 
   const currentOrder = displayOrders[activeIndex] || displayOrders[0];
 
-  const rawDist = Number(currentOrder?.distance_km);
-  const validDist = isNaN(rawDist) ? 0 : rawDist;
-  const etaDisplay = String(Math.max(0, Math.floor(validDist * 2))).padStart(2, '0');
+  const etaDisplay = '—';
 
 
   const isPickedUp = currentOrder?.delivery_status === 'picked_up' || currentOrder?.delivery_status === 'delivering';
@@ -1690,22 +1586,6 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
       ? buildWazeNavigationUrl(destLat, destLng)
       : buildNavigationUrl(originLat, originLng, destLat, destLng, profile?.vehicle_type || 'car');
     
-    // Save to Pending Route (Minimum Viable Trip filter: must be active for >2 minutes)
-    try {
-      const destName = currentOrder?.delivery_status === 'rider_assigned'
-        ? currentOrder.restaurant_name
-        : currentOrder?.address || currentOrder?.customer_name || 'Customer drop-off';
-      const pendingRoute = {
-        name: destName,
-        lat: destLat,
-        lng: destLng,
-        timestamp: Date.now(),
-        committed: false
-      };
-      localStorage.setItem('localeats_pending_route', JSON.stringify(pendingRoute));
-      window.dispatchEvent(new Event('storage'));
-    } catch { /* ignore */ }
-
     // Open in new tab/native maps app
     window.open(url, '_blank', 'noreferrer');
   }, [currentOrder, profile]);
@@ -1713,7 +1593,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
 
   return (
     <div className="h-screen flex flex-col pointer-events-none max-w-5xl mx-auto w-full relative">
-      <DeliveryPinModal
+      <DeliveryPinModal key={pinModalOpen ? pinModalOrderId ?? "open" : "closed"}
         isOpen={pinModalOpen}
         onClose={() => setPinModalOpen(false)}
         onSubmit={async (proof) => {
@@ -1740,7 +1620,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
                 toast.info("Deviation warning swiped away. Rely on navigational vectors.");
               }
             }}
-            className="absolute top-24 left-4 right-4 z-[55] bg-zinc-950/95 border border-red-500/30 p-3.5 rounded-xl flex items-start gap-2.5 animate-pulse backdrop-blur-md pointer-events-auto shadow-lg cursor-grab active:cursor-grabbing select-none"
+            className="absolute top-24 left-4 right-4 z-[55] bg-zinc-950/95 border border-red-500/30 p-3.5 rounded-xl flex items-start gap-2.5 animate-pulse backdrop-blur-md pointer-events-auto shadow-lg  select-none"
           >
             <span className="text-lg shrink-0">⚠️</span>
             <div className="flex-1">
@@ -2179,7 +2059,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
                 "text-xl font-headline font-black italic leading-none transition-colors px-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-xl",
                 isListening ? "text-red-500 border-red-500/20" : "text-[#f59e0b]"
               )}>
-                {activeEta || etaDisplay} <span className="text-[8px] tracking-tighter">M</span>
+                {activeEta || etaDisplay}
               </p>
             </div>
           </div>
@@ -2246,104 +2126,14 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
                   className="w-full flex items-center justify-center gap-2 py-3 px-4 bg-[#f59e0b] hover:bg-[#d97706] text-zinc-950 font-black rounded-xl transition-all active:scale-95 text-xs uppercase tracking-wider cursor-pointer shadow-lg shadow-[#f59e0b]/20"
                 >
                   <MessageSquare className="w-4 h-4" />
-                  Live Order Chat with {currentOrder.customer_name || 'Customer'}
+                  Customer chat
                 </button>
               </div>
             )}
 
-            {/* Merchant Delay Report Section */}
-            {!isPickedUp && (
-              <div className="mb-4">
-                <button
-                  onClick={() => setShowDelayModal(true)}
-                  className="w-full flex items-center justify-center gap-2 py-3 px-3 bg-red-950/30 hover:bg-red-900/40 text-red-400 border border-red-900/50 rounded-xl transition-all active:scale-95 text-[10px] font-black uppercase tracking-widest shadow-md cursor-pointer"
-                >
-                  <ShieldAlert className="w-4 h-4" />
-                  Report Merchant Delay
-                </button>
-                {delayedOrders[currentOrder.id] && (
-                  <p className="text-[9px] text-red-400 mt-2 font-bold uppercase tracking-wider text-center">
-                    Delay reported. Support notified & performance metrics protected.
-                  </p>
-                )}
-              </div>
-            )}
+            {!isPickedUp && <p className="mb-3 text-xs text-zinc-400">Delay reporting is not available yet.</p>}
 
-
-            {/* Proof of Delivery Photo Upload */}
-            {isPickedUp && arrivedAtCustomer[currentOrder.id] && (
-              <motion.div 
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="bg-zinc-950/60 border border-emerald-500/20 rounded-xl p-3 flex flex-col gap-2 mt-2"
-              >
-                <div className="flex justify-between items-center">
-                  <label className="font-black text-[10px] text-emerald-400 uppercase tracking-wider cursor-pointer select-none font-headline">
-                    Optional Delivery Proof Photo
-                  </label>
-                  {uploadingProofId === currentOrder.id && (
-                     <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin" />
-                  )}
-                </div>
-                
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  id={`proof-upload-${currentOrder.id}`}
-                  onChange={async (e) => {
-                     const file = e.target.files?.[0];
-                     if (!file) return;
-                     setUploadingProofId(currentOrder.id);
-                     const t = toast.loading('Compressing and uploading delivery proof...');
-                     try {
-                        const url = await uploadDeliveryProofPhoto(currentOrder.id, file);
-                        toast.success('Proof uploaded', { id: t });
-                        setDeliveryProofs(prev => ({ ...prev, [currentOrder.id]: url }));
-                     } catch(err) {
-                        toast.error('Failed to upload proof', { id: t });
-                        console.warn(err);
-                     } finally {
-                        setUploadingProofId(null);
-                        e.target.value = '';
-                     }
-                  }}
-                />
-                
-                {deliveryProofs[currentOrder.id] ? (
-                  <div className="w-full h-24 rounded-lg overflow-hidden border border-emerald-500/30 relative group">
-                    <img src={deliveryProofs[currentOrder.id]} className="w-full h-full object-cover" alt="Proof" />
-                    <button 
-                      onClick={() => document.getElementById(`proof-upload-${currentOrder.id}`)?.click()}
-                      className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-emerald-400 font-bold text-xs uppercase"
-                    >
-                      Retake
-                    </button>
-                  </div>
-                ) : (
-                  <button 
-                    onClick={() => document.getElementById(`proof-upload-${currentOrder.id}`)?.click()}
-                    disabled={uploadingProofId === currentOrder.id}
-                    className="w-full py-2.5 bg-emerald-950/30 hover:bg-emerald-900/40 text-emerald-400 border border-emerald-900/50 rounded-lg transition-all text-[10px] font-black uppercase tracking-widest shadow-md flex items-center justify-center gap-2"
-                  >
-                     <Camera className="w-4 h-4" />
-                     {uploadingProofId === currentOrder.id ? 'Compressing (<250KB)...' : 'Capture Proof'}
-                  </button>
-                )}
-              </motion.div>
-            )}
-
-            {/* 24-Hour Merchant Handshake Cipher Verification Trigger */}
-            {!isPickedUp && arrivedAtMerchant[currentOrder.id] && (
-              <button
-                onClick={() => setShowCipherModal(true)}
-                className="w-full py-3 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-400 border border-cyan-500/30 rounded-xl transition-all active:scale-95 text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 cursor-pointer shadow-lg mb-2 font-mono"
-              >
-                <Key className="w-4 h-4 text-cyan-400" />
-                24-Hour Merchant Pairing Cipher Validation
-              </button>
-            )}
+            {isPickedUp && arrivedAtCustomer[currentOrder.id] && <p className="mt-2 text-xs text-zinc-400">Photo proof is not enabled. Use the customer PIN or QR.</p>}
 
             {/* Progress Bar */}
             <div className="w-full h-0.5 bg-zinc-900 rounded-full overflow-hidden relative">
@@ -2358,29 +2148,22 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
             <button 
               className={cn(
                 "w-full py-5 rounded-2xl text-[14px] font-black uppercase tracking-widest italic font-headline transition-all active:scale-95 flex items-center justify-center gap-3",
-                false
-                  ? "bg-zinc-950 text-zinc-600 border border-zinc-900 cursor-not-allowed" 
-                  : "bg-[#f59e0b] hover:bg-[#d97706] text-black shadow-[0_0_20px_rgba(245,158,11,0.4)] border border-[#f59e0b]"
+                "bg-[#f59e0b] hover:bg-[#d97706] text-black shadow-[0_0_20px_rgba(245,158,11,0.4)] border border-[#f59e0b]"
               )}
-              disabled={false}
               onClick={async () => {
                 if (!isPickedUp && !arrivedAtMerchant[currentOrder.id]) {
                   setArrivedAtMerchant(prev => ({ ...prev, [currentOrder.id]: true }));
                   audioSynth.playArrivedDestination();
-                  toast.success("Status: Arrived at Merchant. Collect food package or validate cipher with merchant.");
+                  toast.info("Arrival noted on this device. Confirm pickup once you have the food.");
                 } else if (!isPickedUp && arrivedAtMerchant[currentOrder.id]) {
                   if ('vibrate' in navigator) navigator.vibrate([100, 50, 100]);
                   const confirmed = await onUpdateStatus(currentOrder.id, 'picked_up');
                   if (confirmed) audioSynth.playArrivedDestination();
+                } else if (currentOrder.delivery_status === 'picked_up') {
+                  await onUpdateStatus(currentOrder.id, 'delivering');
                 } else if (!arrivedAtCustomer[currentOrder.id]) {
-                  const confirmed = currentOrder.delivery_status === 'delivering'
-                    ? true
-                    : await onUpdateStatus(currentOrder.id, 'delivering');
-                  if (confirmed) {
-                    setArrivedAtCustomer(prev => ({ ...prev, [currentOrder.id]: true }));
-                    audioSynth.playArrivedDestination();
-                    toast.success("Status: Arrived at Customer address. Hand over food items and finalize payment.");
-                  }
+                  setArrivedAtCustomer(prev => ({ ...prev, [currentOrder.id]: true }));
+                  toast.info('Arrival noted on this device. Confirm handover with the customer PIN or QR.');
                 } else {
                   setPinModalOrderId(currentOrder.id);
                   setPinModalOpen(true);
@@ -2388,204 +2171,18 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
               }}
             >
               {
-                !isPickedUp 
-                  ? (!arrivedAtMerchant[currentOrder.id] ? "STEP 2: ARRIVED AT MERCHANT" : "STEP 3: ORDER PICKED UP")
-                  : (!arrivedAtCustomer[currentOrder.id] 
-                      ? "STEP 4: ARRIVED AT CUSTOMER" 
-                      : false
-                          ? "CONFIRM PAYMENT FIRST" 
-                          : "STEP 5: DELIVERED & COMPLETE MISSION"
-                        )
+                !isPickedUp
+                  ? (!arrivedAtMerchant[currentOrder.id] ? "Arrived at shop" : "Confirm pickup")
+                  : currentOrder.delivery_status === 'picked_up' ? "Start delivery"
+                  : !arrivedAtCustomer[currentOrder.id] ? "Arrived at customer" : "Confirm delivery"
               }
             </button>
 
-            {/* Release Mission Action */}
-            <div className="flex items-center justify-between border-t border-white/5 pt-3 mt-1.5">
-              <div className="text-left">
-                <p className="text-[10px] font-black uppercase text-zinc-500 tracking-wider">System Recovery Protocol</p>
-                <p className="text-[9px] text-zinc-600">Manual Coordinator bypass to release slot instantly</p>
-              </div>
-              <button 
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (window.confirm("Are you sure you want to release this mission back to the open marketplace? Another rider will be sorted to dispatch immediately.")) {
-                    onUpdateStatus(currentOrder.id, 'finding_rider');
-                  }
-                }}
-                className="bg-red-500/10 border border-red-500/30 text-red-500 text-[10px] font-black px-3 py-1.5 rounded-lg active:scale-95 transition-all uppercase tracking-wider hover:bg-red-500 hover:text-white"
-              >
-                Release Mission
-              </button>
-            </div>
           </div>
         </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Suggest Landmark Update Modal */}
-      <AnimatePresence>
-        {showLandmarkModal && (
-          <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4 pointer-events-auto">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-zinc-950 border border-zinc-850 p-6 rounded-3xl w-full max-w-sm space-y-4 shadow-2xl relative text-left"
-            >
-              <button
-                onClick={() => setShowLandmarkModal(false)}
-                className="absolute top-4 right-4 text-zinc-550 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-
-              <div className="space-y-1">
-                <span className="text-[10px] font-black uppercase text-[#f59e0b] tracking-widest block">CROWD-SOURCE DIRECTORY</span>
-                <h3 className="text-xl font-headline font-black italic text-white uppercase leading-none">Suggest Landmark Update</h3>
-                <p className="text-[10px] text-zinc-500 font-sans leading-normal">
-                  Spaza shops, water tanks, and containers change colors or names. Share updates to keep Tembisa landmark routing highly precise!
-                </p>
-              </div>
-
-              <div className="space-y-3 pt-2">
-                <div className="space-y-1 text-left">
-                  <label className="text-[8px] font-black uppercase text-zinc-500 tracking-widest block">Active Sector / Address</label>
-                  <input
-                    type="text"
-                    value={landmarkAddress}
-                    onChange={e => setLandmarkAddress(e.target.value)}
-                    placeholder="e.g. Ivory Park Sector C"
-                    className="w-full bg-black/60 border border-zinc-850 px-3.5 py-2.5 rounded-xl text-xs text-white placeholder-zinc-800 outline-none focus:border-[#f59e0b] transition-colors"
-                  />
-                </div>
-
-                <div className="space-y-1 text-left">
-                  <label className="text-[8px] font-black uppercase text-zinc-500 tracking-widest block">Landmark Changes / Suggestion</label>
-                  <textarea
-                    value={landmarkSuggestion}
-                    onChange={e => setLandmarkSuggestion(e.target.value)}
-                    rows={3}
-                    placeholder="e.g. The green water tank next to shop is now painted blue with a brand new spaza name 'Sizwe Spaza'."
-                    className="w-full bg-black/60 border border-zinc-850 px-3.5 py-2.5 rounded-xl text-xs text-white placeholder-zinc-800 outline-none focus:border-[#f59e0b] transition-colors resize-none font-sans"
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  onClick={() => setShowLandmarkModal(false)}
-                  className="flex-1 py-3 bg-zinc-900 border border-zinc-850 text-zinc-400 font-black uppercase tracking-widest text-[9px] rounded-xl hover:text-white transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={async () => {
-                    if (!landmarkSuggestion.trim()) {
-                      toast.error("Please enter a landmark change description.");
-                      return;
-                    }
-                    const saved = localStorage.getItem('localeats_landmark_suggestions');
-                    const currentSuggestions = saved ? JSON.parse(saved) : [
-                      { id: '1', address: 'Ivory Park South', suggestion: 'The blue container near corner is now red with Coca-Cola logo', timestamp: Date.now() - 3600000, status: 'approved' },
-                      { id: '2', address: 'Sector 4 Junction', suggestion: 'Big green water tank was moved 20m north next to the spaza', timestamp: Date.now() - 7200000, status: 'pending_validation' }
-                    ];
-                    
-                    const nextId = (currentSuggestions.length + 1).toString();
-                    currentSuggestions.push({
-                      id: nextId,
-                      address: landmarkAddress || 'General Tembisa Sector',
-                      suggestion: landmarkSuggestion,
-                      timestamp: Date.now(),
-                      status: 'pending_validation'
-                    });
-                    
-                    localStorage.setItem('localeats_landmark_suggestions', JSON.stringify(currentSuggestions));
-                    setShowLandmarkModal(false);
-                    toast.success("Landmark update suggested successfully!", {
-                      description: "Your update has been uploaded to the marketplace and queued for peer validation!"
-                    });
-                    if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
-                  }}
-                  className="flex-1 py-3 bg-[#f59e0b] text-black hover:bg-amber-600 font-black uppercase tracking-widest text-[9px] rounded-xl transition-all"
-                >
-                  Submit Update
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Merchant Delay Modal */}
-      <AnimatePresence>
-        {showDelayModal && currentOrder && (
-          <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4 pointer-events-auto">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-zinc-950 border border-zinc-850 p-6 rounded-3xl w-full max-w-sm space-y-4 shadow-2xl relative text-left"
-            >
-              <button
-                onClick={() => setShowDelayModal(false)}
-                className="absolute top-4 right-4 text-zinc-550 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-
-              <div className="space-y-1">
-                <span className="text-[10px] font-black uppercase text-red-500 tracking-widest block">OPERATIONAL FRICTION</span>
-                <h3 className="text-xl font-headline font-black italic text-white uppercase leading-none">Report Merchant Delay</h3>
-                <p className="text-[10px] text-zinc-500 font-sans leading-normal">
-                  Reporting a delay protects your performance rating from long wait times at the merchant.
-                </p>
-              </div>
-
-              <div className="space-y-3 pt-2">
-                <div className="space-y-1 text-left">
-                  <label className="text-[8px] font-black uppercase text-zinc-500 tracking-widest block">Reason for delay</label>
-                  <select
-                    value={delayReason}
-                    onChange={e => setDelayReason(e.target.value)}
-                    className="w-full bg-black/60 border border-zinc-850 px-3.5 py-2.5 rounded-xl text-xs text-white outline-none focus:border-red-500 transition-colors"
-                  >
-                    <option value="">Select a reason...</option>
-                    <option value="food_not_ready">Food is still being prepared</option>
-                    <option value="long_queue">Long queue / busy merchant</option>
-                    <option value="merchant_offline">Merchant system offline / load shedding</option>
-                    <option value="other">Other issue</option>
-                  </select>
-                </div>
-              </div>
-              <div className="flex gap-2 pt-2">
-                <button
-                  onClick={() => setShowDelayModal(false)}
-                  className="flex-1 py-3 bg-zinc-900 border border-zinc-850 text-zinc-400 font-black uppercase tracking-widest text-[9px] rounded-xl hover:text-white transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={async () => {
-                    if (!delayReason) {
-                      toast.error("Please select a reason for the delay.");
-                      return;
-                    }
-                    setDelayedOrders(prev => ({ ...prev, [currentOrder.id]: true }));
-                    setShowDelayModal(false);
-                    toast.success("Merchant delay reported successfully!", {
-                      description: "Your wait time metrics are now protected for this mission."
-                    });
-                    if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
-                  }}
-                  className="flex-1 py-3 bg-red-500 text-white hover:bg-red-600 font-black uppercase tracking-widest text-[9px] rounded-xl transition-all"
-                >
-                  Submit Report
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
 
       {currentOrder && (
         <OrderChatModal
@@ -2598,81 +2195,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onScreenTap, onS
         />
       )}
 
-      {/* 24-Hour Merchant Pairing Cipher Validation Modal */}
-      <AnimatePresence>
-        {showCipherModal && currentOrder && (
-          <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4 pointer-events-auto">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-zinc-950 border border-cyan-500/30 p-6 rounded-3xl w-full max-w-sm space-y-4 shadow-2xl relative text-left"
-            >
-              <button
-                onClick={() => {
-                  setShowCipherModal(false);
-                  setHandshakeCipherInput('');
-                }}
-                className="absolute top-4 right-4 text-zinc-550 hover:text-white transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
 
-              <div className="space-y-1">
-                <span className="text-[10px] font-black uppercase text-cyan-400 tracking-widest block font-mono">24-HOUR MERCHANT HANDSHAKE</span>
-                <h3 className="text-xl font-headline font-black italic text-white uppercase leading-none">Pickup Cipher Validation</h3>
-                <p className="text-[10px] text-zinc-400 font-sans leading-normal">
-                  Ask merchant staff for their 24-Hour pairing cipher code or enter shop code to verify food package handover.
-                </p>
-              </div>
-
-              <div className="space-y-3 pt-2">
-                <div className="space-y-1 text-left">
-                  <label className="text-[8px] font-black uppercase text-cyan-400 tracking-widest block font-mono">Enter 6-Digit Shop Cipher Code</label>
-                  <input
-                    type="text"
-                    value={handshakeCipherInput}
-                    onChange={e => setHandshakeCipherInput(e.target.value.toUpperCase())}
-                    placeholder="e.g. SHOP-882"
-                    maxLength={10}
-                    className="w-full bg-black/60 border border-cyan-500/40 px-3.5 py-3 rounded-xl text-center text-lg font-mono font-black text-cyan-300 placeholder-zinc-700 outline-none focus:border-cyan-400 transition-colors uppercase tracking-widest"
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  onClick={() => {
-                    setShowCipherModal(false);
-                    setHandshakeCipherInput('');
-                  }}
-                  className="flex-1 py-3 bg-zinc-900 border border-zinc-800 text-zinc-400 font-black uppercase tracking-widest text-[9px] rounded-xl hover:text-white transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={async () => {
-                    if (!handshakeCipherInput.trim()) {
-                      toast.error("Please enter a merchant cipher code.");
-                      return;
-                    }
-                    if ('vibrate' in navigator) navigator.vibrate([100, 50, 100]);
-                    const confirmed = await onUpdateStatus(currentOrder.id, 'picked_up');
-                    if (confirmed) {
-                      audioSynth.playArrivedDestination();
-                      setShowCipherModal(false);
-                      setHandshakeCipherInput('');
-                    }
-                  }}
-                  className="flex-1 py-3 bg-cyan-500 hover:bg-cyan-400 text-black font-black uppercase tracking-widest text-[9px] rounded-xl transition-all shadow-lg shadow-cyan-500/20 font-mono"
-                >
-                  Verify & Pick Up
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
   </div>
   );
 });
@@ -3242,16 +2765,11 @@ const HistoryView = React.memo(({ history, isHighContrastMode }: { history: Deli
                               <div className="space-y-1">
                                 <span className="text-[8.5px] font-black uppercase text-zinc-500 tracking-widest block font-sans">Recipient Profile</span>
                                 <p className="font-bold text-white truncate">{item.customer_name || 'Customer'}</p>
-                                <p className="text-[9px] text-zinc-500 font-mono truncate">{item.phone || '+27 800-PILOT'}</p>
+                                <p className="text-[9px] text-zinc-500 font-mono truncate">{item.phone ? 'On record' : 'Unavailable'}</p>
                               </div>
                               
                               <div className="flex gap-1.5 mt-2">
-                                <button
-                                  onClick={() => window.open(`tel:${item.phone || '0800-PILOT'}`, "_self")}
-                                  className="px-2.5 py-1.5 bg-zinc-900 border border-zinc-805 text-white text-[8px] font-black uppercase rounded-lg shadow"
-                                >
-                                  📞 Call Recipient
-                                </button>
+
                                 {item.merchant_rating && (
                                   <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-805 rounded-lg px-2 text-[8px] text-zinc-400 font-bold uppercase">
                                     ⭐ {item.merchant_rating} / 5
@@ -3306,7 +2824,7 @@ const HistoryView = React.memo(({ history, isHighContrastMode }: { history: Deli
                                   )}
                                 </div>
                                 <div className="flex items-center justify-between text-[8px] font-mono text-zinc-550 border-t border-zinc-950 pt-2 shrink-0">
-                                   <span>DISTANCE: {item.distance_km?.toFixed(2) || '2.40'} KM</span>
+                                   <span>DISTANCE: {formatRiderDistance(item.distance_km)}</span>
                                    <span>STATUS: SECURE ORDER DELIVERED</span>
                                 </div>
                               </div>
@@ -3484,6 +3002,7 @@ const ProfileView = React.memo(({
       
       const cache = await caches.open('localeats-map-tiles-v1');
       let loaded = 0;
+      let verified = 0;
       
       for (let i = 0; i < tileList.length; i++) {
         const { z, x, y } = tileList[i];
@@ -3495,7 +3014,8 @@ const ProfileView = React.memo(({
         const lightUrl = `https://${host2}.basemaps.cartocdn.com/light_all/${z}/${x}/${y}@2x.png`;
         
         try {
-          await cache.add(new Request(darkUrl, { mode: 'no-cors' }));
+          await cache.add(new Request(darkUrl));
+          verified++;
         } catch (e) {
           console.warn("Tile download skipped", darkUrl, e);
         }
@@ -3503,7 +3023,8 @@ const ProfileView = React.memo(({
         setSyncProgress(loaded);
         
         try {
-          await cache.add(new Request(lightUrl, { mode: 'no-cors' }));
+          await cache.add(new Request(lightUrl));
+          verified++;
         } catch (e) {
           console.warn("Tile download skipped", lightUrl, e);
         }
@@ -3513,9 +3034,7 @@ const ProfileView = React.memo(({
         await new Promise(resolve => setTimeout(resolve, 15));
       }
       
-      toast.success(`Downlink secure: ${sectorName} sector fully cached offline.`, {
-        description: `Downloaded and verified ${loaded} map segment coordinates.`
-      });
+      toast.info(`${sectorName}: ${verified} of ${loaded} map tiles saved.`, { description: verified === loaded ? "Map tiles saved on this device." : "Some tiles were unavailable. Offline coverage is incomplete." });
       updateCacheMetrics();
     } catch (err) {
       console.warn(err);
@@ -3532,12 +3051,8 @@ const ProfileView = React.memo(({
   const [pinging, setPinging] = useState(false);
   const [pingResult, setPingResult] = useState<number | null>(null);
 
-  const [copied, setCopied] = useState(false);
-  const [showQR, setShowQR] = useState(false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'identity' | 'settings' | 'referrals'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'identity' | 'settings'>('overview');
 
-  const [flyersScanned, setFlyersScanned] = useState(() => Number(localStorage.getItem('localeats_flyers_scanned') || '14'));
-  const [ridersRecruited, setRidersRecruited] = useState(() => Number(localStorage.getItem('localeats_riders_recruited') || '2'));
   const [customSectorInput, setCustomSectorInput] = useState('');
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
 
@@ -3549,7 +3064,7 @@ const ProfileView = React.memo(({
     localStorage.setItem(`localeats_plate_${profile.id}`, licensePlate);
     localStorage.setItem(`localeats_vehDetail_${profile.id}`, vehicleDetails);
     setShowLicenseSaved(true);
-    toast.success("Vehicle identification specifications locked in", {
+    toast.success("Vehicle notes saved on this device", {
       description: `Plate: ${licensePlate || 'None'} • Details: ${vehicleDetails || 'None'}`
     });
     setTimeout(() => {
@@ -3557,24 +3072,16 @@ const ProfileView = React.memo(({
     }, 2000);
   };
 
-  const runDiagnostics = () => {
-    setPinging(true);
-    setPingResult(null);
-    if (navigator.vibrate) navigator.vibrate([30, 30]);
-    setTimeout(() => {
-      const ms = Math.floor(Math.random() * 40) + 12;
-      setPingResult(ms);
-      setPinging(false);
-      toast.success(`Grid ping secure: ${ms}ms latency detected.`);
-    }, 1200);
-  };
-
-  const handleCopyCode = () => {
-    const code = `LOCALEATS-R-${profile.id.slice(0, 6).toUpperCase()}`;
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    toast.success("Rider pairing protocol copied to clipboard");
-    setTimeout(() => setCopied(false), 2000);
+  const runDiagnostics = async () => {
+    setPinging(true); setPingResult(null);
+    const start = performance.now();
+    try {
+      const verified = await getRiderProfile();
+      if (String(verified.id) !== profile.id) throw new Error('Rider identity changed.');
+      setPingResult(Math.max(1, Math.round(performance.now() - start)));
+      toast.success('Rider profile verified by LocalEats.');
+    } catch { toast.error('Could not verify your connection.'); }
+    finally { setPinging(false); }
   };
 
   return (
@@ -3701,7 +3208,7 @@ const ProfileView = React.memo(({
 
       {/* Tabs */}
       <div className="flex bg-black/40 p-1.5 rounded-2xl mb-6 shadow-inner border border-zinc-900/50 max-w-sm mx-auto overflow-x-auto no-scrollbar">
-        {(['overview', 'identity', 'settings', 'referrals'] as const).map(tab => (
+        {(['overview', 'identity', 'settings'] as const).map(tab => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -3799,7 +3306,7 @@ const ProfileView = React.memo(({
                onClick={saveSpecs}
                className="w-full py-2.5 bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-black text-zinc-300 uppercase tracking-widest rounded-xl transition-colors active:scale-95"
              >
-               Confirm Vehicle Attributes
+               Save device notes
               </button>
             </div>
           </BentoCard>
@@ -3810,88 +3317,10 @@ const ProfileView = React.memo(({
 
       {activeTab === 'identity' && (
         <div className="space-y-6 animate-fade-in">
-          {/* Share / Invitation Protocol (Stores require driver sync IDs) */}
-          <section className="space-y-4">
-        <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-zinc-500 ml-1">Network Identity</h3>
-        <div className="bg-zinc-900 border border-zinc-800 rounded-[2rem] p-5 space-y-4 relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <div className="flex flex-col">
-              <span className="text-[8px] font-black text-zinc-500 uppercase tracking-widest mb-1">Rider Broadcast ID</span>
-              <span className="text-lg font-mono font-black italic uppercase text-white tracking-widest">
-                LOCALEATS-R-{profile.id.slice(0, 6).toUpperCase()}
-              </span>
-            </div>
-            
-            <button 
-              onClick={handleCopyCode}
-              className="p-2.5 bg-zinc-950/80 hover:bg-zinc-800 hover:text-white border border-zinc-800 text-zinc-400 rounded-2xl active:scale-95 transition-all shadow-md group flex items-center gap-2 shrink-0"
-              title="Copy Broadcast ID Protocol"
-            >
-              {copied ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-[#f59e0b] animate-bounce" />
-                  <span className="text-[9px] font-black text-[#f59e0b] uppercase tracking-wide">Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
-                  <span className="text-[9px] font-black uppercase tracking-wider">Copy ID</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <div className="border-t border-zinc-950 pt-4 flex items-center justify-between gap-4">
-             <div className="flex flex-col gap-0.5">
-                <span className="text-[9px] font-bold text-zinc-300 uppercase tracking-wide">Merchants require this ID code</span>
-                <span className="text-[10px] text-zinc-500 leading-snug font-sans">Present this unique dispatch code to the restaurant manager to secure the pairing.</span>
-             </div>
-             
-             <button
-               onClick={() => setShowQR(!showQR)}
-               className="p-3 bg-white/5 hover:bg-zinc-850 text-[#f59e0b] border border-zinc-800 rounded-2xl transition-all shadow-md flex items-center justify-center shrink-0"
-               title="Show Pairing Code QR"
-             >
-               <QrCode className="w-5 h-5" />
-             </button>
-          </div>
-
-          <AnimatePresence>
-            {showQR && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.9, height: 0 }}
-                animate={{ opacity: 1, scale: 1, height: 'auto' }}
-                exit={{ opacity: 0, scale: 0.9, height: 0 }}
-                className="overflow-hidden mt-2 bg-black/40 border border-zinc-900 rounded-2xl p-4 flex flex-col items-center justify-center text-center space-y-3"
-              >
-                <div className="p-4 bg-white rounded-3xl w-44 h-44 flex items-center justify-center shadow-[0_0_20px_rgba(255,255,255,0.05)]">
-                  {/* CSS-based high-fidelity QR Code simulation */}
-                  <div className="w-36 h-36 border-4 border-black p-1 flex flex-col justify-between relative bg-white">
-                    <div className="flex justify-between w-full">
-                      <div className="w-8 h-8 border-4 border-black" />
-                      <div className="w-8 h-8 border-4 border-black" />
-                    </div>
-                    {/* Simulated pixel noise */}
-                    <div className="absolute inset-x-8 inset-y-8 flex flex-wrap gap-1.5 p-1 bg-white justify-center items-center">
-                      {[...Array(24)].map((_, i) => (
-                        <div key={i} className={cn("w-2 h-2 rounded-[1px]", i % 2 === 0 || i % 5 === 0 ? "bg-black" : "bg-transparent")} />
-                      ))}
-                    </div>
-                    <div className="flex justify-between w-full">
-                      <div className="w-8 h-8 border-4 border-black" />
-                      <div className="w-8 h-8 p-1.5 flex items-center justify-center">
-                        <div className="w-2 h-2 bg-black" />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <span className="text-[9px] font-mono font-black text-zinc-400 uppercase tracking-widest animate-pulse">Scan with Merchant Setup</span>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-      </section>
-
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold text-zinc-200">Rider identity</h3>
+            <p className="text-xs text-zinc-400">Use a six-digit shop code provided by the merchant. Pairing stays pending until approved.</p>
+          </section>
       {/* Store Connections */}
       <section className="space-y-4">
         <div className="flex items-center justify-between px-1">
@@ -4384,7 +3813,7 @@ const ProfileView = React.memo(({
                         </div>
                         <div className="bg-black/40 border border-zinc-900 p-3 rounded-xl flex justify-between items-center text-[10px] font-mono">
                           <span className="text-zinc-500 uppercase font-black">GPS Lock</span>
-                          <span className="text-emerald-500 font-bold">SECURE</span>
+                          <span className="text-zinc-300 font-semibold">{profile.current_latitude != null && profile.current_longitude != null ? "Device location" : "Unavailable"}</span>
                         </div>
                       </div>
                     </div>
@@ -4407,21 +3836,7 @@ const ProfileView = React.memo(({
                     </div>
 
                     <div className="space-y-2 text-left">
-                      <span className="text-[8px] font-black uppercase text-zinc-500 tracking-widest block">Active Hotline Channels</span>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          onClick={() => window.open("tel:08005553287", "_self")}
-                          className="p-3 bg-zinc-900 hover:bg-[#f59e0b]/5 border border-zinc-800 hover:border-[#f59e0b]/30 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all text-center"
-                        >
-                          📞 Dispatch Comms
-                        </button>
-                        <button
-                          onClick={() => toast.info("Simulated emergency help signal broadcasted")}
-                          className="p-3 bg-red-950/40 hover:bg-red-900/40 border border-red-500/20 hover:border-red-500 text-red-400 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all text-center animate-pulse"
-                        >
-                          🚨 Emergency Desk
-                        </button>
-                      </div>
+                      <p className="text-xs text-zinc-400">LocalRider support channels are not enabled yet.</p>
                     </div>
                   </div>
                 </motion.div>
@@ -4471,151 +3886,21 @@ const ProfileView = React.memo(({
         </div>
       )}
 
-      {activeTab === 'referrals' && (
-        <div className="space-y-6 animate-fade-in">
-          <section className="space-y-4">
-            <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-zinc-500 ml-1">Rider Referral Network</h3>
-            
-            {/* Summary Metrics */}
-            <BentoCard className="bg-zinc-900 border-zinc-800 p-5 space-y-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-[10px] font-black text-zinc-550 uppercase tracking-widest mb-1">Total Referral Earnings</h4>
-                  <p className="text-3xl font-headline font-black italic text-white">R {(flyersScanned * 5 + ridersRecruited * 100).toFixed(2)}</p>
-                </div>
-                <div className="p-3 bg-[#f59e0b]/10 rounded-2xl border border-[#f59e0b]/20 text-[#f59e0b]">
-                  <Users className="w-6 h-6 text-[#f59e0b]" />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 border-t border-zinc-950 pt-5">
-                <div className="bg-black/40 border border-zinc-900/50 rounded-2xl p-4 text-left">
-                  <span className="text-[8px] font-black text-zinc-550 uppercase tracking-widest block mb-1">Flyers Scanned (R5/ea)</span>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-xl font-headline font-black italic text-white">{flyersScanned}</span>
-                    <span className="text-[8px] text-zinc-500 uppercase">scans</span>
-                  </div>
-                  <span className="text-[9px] font-bold text-[#f59e0b] block mt-1">R {(flyersScanned * 5).toFixed(2)} earned</span>
-                </div>
-
-                <div className="bg-black/40 border border-zinc-900/50 rounded-2xl p-4 text-left">
-                  <span className="text-[8px] font-black text-zinc-550 uppercase tracking-widest block mb-1">Recruited Bicycle Riders (R100/ea)</span>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-xl font-headline font-black italic text-white">{ridersRecruited}</span>
-                    <span className="text-[8px] text-zinc-500 uppercase">recruits</span>
-                  </div>
-                  <span className="text-[9px] font-bold text-emerald-400 block mt-1">R {(ridersRecruited * 100).toFixed(2)} earned</span>
-                </div>
-              </div>
-            </BentoCard>
-
-            {/* Flyer Simulation scanner */}
-            <BentoCard className="bg-zinc-900 border-zinc-800 p-5 space-y-4">
-              <div className="flex flex-col">
-                <span className="text-[10px] font-black text-[#f59e0b] uppercase tracking-widest mb-1">Flyer Scan Station</span>
-                <h4 className="text-sm font-headline font-black italic text-white uppercase">Scan Flyer Barcode</h4>
-                <p className="text-[10px] text-zinc-500 mt-1 leading-normal">
-                  R5 credited for every printed flyer distributed and scanned. Enter a Flyer ID below or scan instantly to simulate a scan.
-                </p>
-              </div>
-
-              <div className="flex gap-2">
-                <input 
-                  type="text" 
-                  placeholder="e.g. FLYER-4091-TEMB"
-                  id="flyer-id-input"
-                  className="flex-1 bg-black/60 border border-zinc-850 px-3.5 py-2 rounded-xl text-xs font-mono text-white placeholder-zinc-800 outline-none focus:border-[#f59e0b] transition-colors"
-                />
-                <button
-                  onClick={() => {
-                    const input = (document.getElementById('flyer-id-input') as HTMLInputElement)?.value || '';
-                    const flyerId = input.trim() || `FLYER-${Math.floor(1000 + Math.random() * 9000)}-TEMB`;
-                    if ('vibrate' in navigator) navigator.vibrate([40, 30, 40]);
-                    setFlyersScanned(prev => {
-                      const next = prev + 1;
-                      localStorage.setItem('localeats_flyers_scanned', next.toString());
-                      return next;
-                    });
-                    toast.success("Printed Flyer Scanned successfully!", {
-                      description: `Flyer ${flyerId} verified. R5.00 added to referral rewards!`
-                    });
-                    if (input) {
-                      (document.getElementById('flyer-id-input') as HTMLInputElement).value = '';
-                    }
-                  }}
-                  className="px-4 py-2 bg-[#f59e0b] hover:bg-amber-600 text-black font-black uppercase text-[10px] tracking-widest rounded-xl transition-all active:scale-95 flex items-center gap-1"
-                >
-                  <Download className="w-3.5 h-3.5" /> Scan
-                </button>
-              </div>
-            </BentoCard>
-
-            {/* Recruit a Rider Simulation */}
-            <BentoCard className="bg-zinc-900 border-zinc-800 p-5 space-y-4">
-              <div className="flex flex-col">
-                <span className="text-[10px] font-black text-[#f59e0b] uppercase tracking-widest mb-1">Rider Recruitment</span>
-                <h4 className="text-sm font-headline font-black italic text-white uppercase">Recruit other Bicycle Riders</h4>
-                <p className="text-[10px] text-zinc-500 mt-1 leading-normal">
-                  Receive a huge R100 bonus for every active bicycle rider who registers using your unique code and completes their first delivery.
-                </p>
-              </div>
-
-              <div className="bg-black/40 border border-zinc-900 p-3.5 rounded-xl flex items-center justify-between">
-                <div className="flex flex-col">
-                  <span className="text-[8px] font-black uppercase text-zinc-500 tracking-wider">Your Referral Code</span>
-                  <span className="text-sm font-mono font-bold text-white uppercase tracking-wider mt-0.5">{profile.name.substring(0,4).toUpperCase()}-{profile.id.substring(0,4).toUpperCase()}</span>
-                </div>
-                <button
-                  onClick={() => {
-                    try {
-                      navigator.clipboard.writeText(`Hey, join LocalEats Tembisa as a bicycle rider using my code ${profile.name.substring(0,4).toUpperCase()}-${profile.id.substring(0,4).toUpperCase()} and get ready to earn! Register at https://localeats.co.za/join`);
-                      toast.success("Referral signup invitation copied to clipboard!");
-                    } catch (e) {
-                      console.warn("Clipboard blocked", e);
-                    }
-                  }}
-                  className="px-3 py-1.5 bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-white hover:border-[#f59e0b] text-[9px] font-black uppercase rounded-lg transition-colors active:scale-95"
-                >
-                  Copy Invitation
-                </button>
-              </div>
-
-              <button
-                onClick={() => {
-                  if ('vibrate' in navigator) navigator.vibrate([80, 50, 100]);
-                  setRidersRecruited(prev => {
-                    const next = prev + 1;
-                    localStorage.setItem('localeats_riders_recruited', next.toString());
-                    return next;
-                  });
-                  toast.success("Bicycle Rider Recruit Verified!", {
-                    description: "New bicycle rider completed registration & initial delivery. R100.00 credit added!"
-                  });
-                }}
-                className="w-full py-3 bg-emerald-500 hover:bg-emerald-600 text-white font-black uppercase text-[10px] tracking-widest rounded-xl transition-all active:scale-95 flex items-center justify-center gap-1.5 shadow-lg"
-              >
-                <Users className="w-4 h-4" /> Simulate Successful Recruit (+R100)
-              </button>
-            </BentoCard>
-          </section>
-        </div>
-      )}
-
       <div className="text-center pt-8">
-        <p className="text-[8px] font-mono text-zinc-700 uppercase tracking-widest">v2.4.0 • Build ID-LX7</p>
+        <p className="text-[8px] font-mono text-zinc-700 uppercase tracking-widest">LocalRider 0.1.0</p>
       </div>
     </div>
   );
 });
 
-const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId }: { orderId: string, onBack: () => void, isHighContrastMode?: boolean, riderId?: string }) => {
+const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId, riderLocation }: { orderId: string, onBack: () => void, isHighContrastMode?: boolean, riderId?: string, riderLocation: [number, number] | null; key?: string }) => {
   const [order, setOrder] = useState<DeliveryOrder | null>(null);
-  const [riderLocation, setRiderLocation] = useState<[number, number] | null>(null);
   const [loading, setLoading] = useState(true);
   const [isChatOpen, setIsChatOpen] = useState(false);
 
   const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const [channelStatus, setChannelStatus] = useState<'SUBSCRIBED' | 'CONNECTING' | 'OFFLINE' | 'MOCK_MODE'>('CONNECTING');
+  const [channelStatus, setChannelStatus] = useState<'VERIFIED' | 'CONNECTING' | 'UNAVAILABLE'>('CONNECTING');
+  const [refresh, setRefresh] = useState(0);
   const [diagLogs, setDiagLogs] = useState<string[]>([]);
 
   const addDiagLog = useCallback((msg: string) => {
@@ -4624,10 +3909,13 @@ const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId }: {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     const fetchOrder = async () => {
       try {
         const result = await fetchRiderDelivery(orderId);
+        if (cancelled) return;
         if (!result.success || !result.data) {
+          setChannelStatus('UNAVAILABLE');
           setOrder(null);
           addDiagLog(`Authoritative API did not confirm order ${orderId}: ${result.error?.message || 'not found'}`);
           return;
@@ -4638,6 +3926,7 @@ const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId }: {
           addDiagLog(`Assigned rider mismatch for order ${orderId}`);
           return;
         }
+        setChannelStatus('VERIFIED');
         setOrder({
           ...data,
           id: String(data.id),
@@ -4645,56 +3934,20 @@ const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId }: {
         } as unknown as DeliveryOrder);
         addDiagLog(`Order confirmed by the LocalEats API: ${orderId}`);
       } catch (e) {
+        if (cancelled) return;
+        setChannelStatus('UNAVAILABLE');
         setOrder(null);
         addDiagLog(`Authoritative API error: ${e instanceof Error ? e.message : 'Unknown'}`);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     fetchOrder();
 
-    // Subscribe to real-time location updates & channel diagnostics
-    if (isSupabaseMocked()) {
-      queueMicrotask(() => {
-        setChannelStatus('MOCK_MODE');
-        addDiagLog(`Supabase Realtime: Operating in local relay mode for channel tracking:${orderId}`);
-      });
-    } else {
-      queueMicrotask(() => {
-        addDiagLog(`Initializing Supabase channel order_chat_${orderId}`);
-      });
-      const channel = getFreshChannel(`tracking:${orderId}`)
-        .on('postgres_changes', {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'rider_locations',
-          filter: `order_id=eq.${orderId}`
-        }, (payload) => {
-          setRiderLocation([payload.new.latitude, payload.new.longitude]);
-          addDiagLog(`Realtime location vector insert received: [${payload.new.latitude.toFixed(4)}, ${payload.new.longitude.toFixed(4)}]`);
-          toast.info('Vector Update: Rider position updated.');
-        })
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
-            setChannelStatus('SUBSCRIBED');
-            addDiagLog(`Channel tracking:${orderId} status: SUBSCRIBED`);
-          } else {
-            setChannelStatus('OFFLINE');
-            addDiagLog(`Channel tracking:${orderId} status: ${status}`);
-          }
-        });
+    return () => { cancelled = true; };
+  }, [orderId, riderId, addDiagLog, refresh]);
 
-      return () => {
-        getSupabase().removeChannel(channel);
-      };
-    }
-  }, [orderId, riderId, addDiagLog]);
-
-  const handleTestPing = () => {
-    addDiagLog(`Executing manual diagnostic ping test on channel order_chat_${orderId}`);
-    toast.success('Diagnostic Ping test completed.');
-    addDiagLog(`Diagnostic relay checked for order_chat_${orderId}`);
-  };
+  const handleTestPing = () => { setChannelStatus('CONNECTING'); setRefresh(value => value + 1); };
 
   if (loading) return <OrderTrackingSkeleton isHighContrastMode={isHighContrastMode} />;
   if (!order) return <div className="h-full flex flex-col items-center justify-center p-12 text-center">
@@ -4745,7 +3998,7 @@ const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId }: {
           <div className="flex items-center justify-between mb-3 pb-2 border-b border-zinc-800">
             <div className="flex items-center gap-2">
               <Activity className="w-4 h-4 text-[#f59e0b] animate-pulse" />
-              <span className="font-bold text-amber-400 uppercase text-[10px] tracking-wider">Chat & Realtime Diagnostics</span>
+              <span className="font-bold text-amber-400 uppercase text-[10px] tracking-wider">Connection details</span>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -4753,29 +4006,29 @@ const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId }: {
                 className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-[9px] font-bold uppercase rounded-lg transition-all flex items-center gap-1 cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" />
-                Test Ping
+                Refresh order
               </button>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2 mb-3 text-[10px]">
             <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
-              <p className="text-zinc-500 text-[8px] uppercase">Channel Target</p>
-              <p className="font-bold text-white truncate">order_chat_{order.id.slice(-6)}</p>
+              <p className="text-zinc-500 text-[8px] uppercase">Order</p>
+              <p className="font-bold text-white truncate">{order.id.slice(-6)}</p>
             </div>
             <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
               <p className="text-zinc-500 text-[8px] uppercase">Channel Status</p>
-              <p className={`font-bold uppercase ${channelStatus === 'SUBSCRIBED' ? 'text-emerald-400' : channelStatus === 'MOCK_MODE' ? 'text-amber-400' : 'text-red-400'}`}>
+              <p className={`font-bold uppercase ${channelStatus === 'VERIFIED' ? 'text-emerald-400' : channelStatus === 'CONNECTING' ? 'text-amber-400' : 'text-red-400'}`}>
                 {channelStatus}
               </p>
             </div>
             <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
-              <p className="text-zinc-500 text-[8px] uppercase">Socket SSL Layer</p>
-              <p className="font-bold text-emerald-400">WSS Active (Port 443)</p>
+              <p className="text-zinc-500 text-[8px] uppercase">Live location sharing</p>
+              <p className="font-bold text-emerald-400">Not enabled</p>
             </div>
             <div className="bg-zinc-900/80 p-2.5 rounded-xl border border-zinc-800">
-              <p className="text-zinc-500 text-[8px] uppercase">Storage Fallback</p>
-              <p className="font-bold text-sky-400">LocalStorage Relay Active</p>
+              <p className="text-zinc-500 text-[8px] uppercase">Order source</p>
+              <p className="font-bold text-sky-400">LocalEats API</p>
             </div>
           </div>
 
@@ -4825,17 +4078,17 @@ const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId }: {
                  </div>
                  <div>
                     <p className="text-[9px] font-black text-[#f59e0b] uppercase tracking-widest">Rider</p>
-                    <p className="text-lg font-headline font-black italic uppercase text-white leading-none tracking-tighter">ELITE RIDER TATA</p>
+                    <p className="text-lg font-headline font-black italic uppercase text-white leading-none tracking-tighter">{order.rider_name || 'Your delivery'}</p>
                  </div>
               </div>
               <div className="grid grid-cols-2 gap-3 mb-3">
                  <div className="bg-zinc-900/50 p-3 rounded-xl border border-zinc-800">
                     <p className="text-[8px] text-zinc-500 font-black uppercase mb-1">Order</p>
-                    <p className="text-xs font-bold text-white uppercase italic">{formatOrderItem(order.product_name || (order.items && order.items[0])) || 'Kota & Chips'}</p>
+                    <p className="text-xs font-bold text-white uppercase italic">{formatOrderItem(order.product_name || (order.items && order.items[0])) || 'Order item'}</p>
                  </div>
                  <div className="bg-zinc-900/50 p-3 rounded-xl border border-zinc-800">
                     <p className="text-[8px] text-zinc-500 font-black uppercase mb-1">Destination</p>
-                    <p className="text-xs font-bold text-white uppercase italic truncate">{order.address.split(',')[0]}</p>
+                    <p className="text-xs font-bold text-white uppercase italic truncate">{order.address?.split(',')[0] || 'Address unavailable'}</p>
                  </div>
               </div>
 
@@ -4844,7 +4097,7 @@ const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId }: {
                 className="w-full py-3 bg-[#f59e0b] hover:bg-[#d97706] text-black font-black text-xs uppercase tracking-wider rounded-xl transition-all active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-[#f59e0b]/20 cursor-pointer"
               >
                 <MessageSquare className="w-4 h-4" />
-                Live Order Chat with Customer
+                Customer chat
               </button>
             </BentoCard>
          </div>
@@ -4878,15 +4131,12 @@ const PairingView = ({
   const activeConn = connections && connections.length > 0 ? connections[0] : null;
 
   const handlePair = async () => {
-    const cleanCode = code.trim().toUpperCase();
-    if (!/^[A-Z0-9]{6}$/.test(cleanCode)) {
-      toast.error('Enter the 6-character code from the merchant.');
+    const cleanCode = code.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      toast.error('Enter the 6-digit code from the merchant.');
       return;
     }
     setLoading(true);
-    const safetyTimer = setTimeout(() => {
-      setLoading(false);
-    }, 5000);
 
     try {
       await onComplete(cleanCode);
@@ -4899,7 +4149,6 @@ const PairingView = ({
         toast.error(msg === 'Connection failed.' ? 'Invalid pairing code. Please check the code with the merchant.' : msg);
       }
     } finally {
-      clearTimeout(safetyTimer);
       setLoading(false);
     }
   };
@@ -4916,16 +4165,13 @@ const PairingView = ({
   };
 
   const handleScan = useCallback(async (scannedCode: string) => {
-    const cleanCode = scannedCode.trim().toUpperCase();
-    if (!/^[A-Z0-9]{6}$/.test(cleanCode)) {
-      toast.error('The scanned pairing code must contain exactly 6 letters or numbers.');
+    const cleanCode = scannedCode.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      toast.error('The scanned pairing code must contain exactly 6 digits.');
       return;
     }
     setShowScanner(false);
     setLoading(true);
-    const safetyTimer = setTimeout(() => {
-      setLoading(false);
-    }, 5000);
 
     try {
       await onComplete(cleanCode);
@@ -4934,7 +4180,6 @@ const PairingView = ({
       const msg = err instanceof Error ? err.message : 'Connection failed.';
       toast.error(msg === 'Connection failed.' ? 'Invalid QR code. Please check the code with the merchant.' : msg);
     } finally {
-      clearTimeout(safetyTimer);
       setLoading(false);
     }
   }, [onComplete]);
@@ -5049,19 +4294,19 @@ const PairingView = ({
                 maxLength={6}
                 value={code}
                 disabled={loading}
-                onChange={(e) => setCode(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6))}
-                placeholder="FH6JJA"
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                inputMode="numeric" aria-label="Six-digit pairing code" placeholder="001234"
                 className="flex-1 min-w-0 bg-zinc-900 border border-zinc-800 rounded-xl px-4 py-4 text-xl sm:text-2xl font-mono font-bold tracking-widest text-center text-white outline-none focus:border-[#f59e0b] transition-all placeholder:tracking-normal placeholder:text-zinc-600 placeholder:text-sm"
               />
               <button 
                 onClick={handlePair}
-                disabled={loading || !/^[A-Z0-9]{6}$/.test(code)}
+                disabled={loading || !/^\d{6}$/.test(code)}
                 className="px-6 py-4 bg-[#f59e0b] text-black rounded-xl font-black uppercase tracking-widest disabled:opacity-50 hover:bg-amber-400 active:scale-95 transition-all"
               >
                 {loading ? '...' : 'REQUEST'}
               </button>
             </div>
-            <p className="mt-4 text-[9px] text-zinc-500 font-bold uppercase text-center leading-tight">Enter the 6-character code from the merchant. The request remains pending until the merchant approves it.</p>
+            <p className="mt-4 text-[9px] text-zinc-500 font-bold uppercase text-center leading-tight">Enter the 6-digit code from the merchant. The request remains pending until the merchant approves it.</p>
           </div>
         </div>
       </div>
@@ -5073,20 +4318,15 @@ const PairingView = ({
 // --- App Hub ---
 
 // Fallback UI for fatal React rendering exceptions
-function FallbackComponent({ error, resetErrorBoundary }: { error: Error; resetErrorBoundary: () => void }) {
+function FallbackComponent({ resetErrorBoundary }: { error: Error; resetErrorBoundary: () => void }) {
   return (
     <div className="fixed inset-0 bg-zinc-950 flex flex-col items-center justify-center p-6 text-center z-[9999] font-mono text-zinc-400">
       <div className="w-16 h-16 rounded-full bg-red-950/50 border border-red-500/30 flex items-center justify-center text-red-500 mb-6 shadow-[0_0_20px_rgba(239,68,68,0.2)]">
         <ShieldAlert size={32} className="animate-pulse" />
       </div>
       <h2 className="text-[#f59e0b] text-sm font-black uppercase tracking-[0.2em] mb-2">CRITICAL SYSTEM ERROR</h2>
-      <p className="text-zinc-600 text-[10px] uppercase max-w-xs mb-6">A fatal exception has occurred. Please restart your session or contact dispatch.</p>
+      <p className="text-zinc-600 text-[10px] uppercase max-w-xs mb-6">Something went wrong. Try reopening your session.</p>
       
-      <div className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 max-w-sm w-full mb-6 overflow-x-auto text-[9px] text-left">
-        <div className="text-zinc-500 font-bold mb-1 uppercase text-[8px] tracking-wider">Error Trace:</div>
-        <div className="text-red-400/90 whitespace-pre-wrap">{error?.message || 'Unknown system error.'}</div>
-      </div>
-
       <div className="w-full max-w-xs flex flex-col gap-3">
         <button
           onClick={resetErrorBoundary}
@@ -5094,13 +4334,7 @@ function FallbackComponent({ error, resetErrorBoundary }: { error: Error; resetE
         >
           Reconnect to Sector
         </button>
-        <a
-          href="tel:0800000000"
-          className="w-full px-6 py-3 bg-zinc-800 border border-zinc-700 text-zinc-300 rounded-lg font-black text-xs uppercase hover:bg-zinc-700 hover:text-white transition-all flex items-center justify-center gap-2"
-        >
-          <PhoneCall size={14} />
-          Emergency Dispatch
-        </a>
+
       </div>
     </div>
   );
@@ -5134,12 +4368,6 @@ function AvatarThumbnail({ profile }: AvatarThumbnailProps) {
   );
 }
 
-const refHolder = {
-  fetchConnectionsAndOrders: () => Promise.resolve(),
-  fetchActiveOrdersAndHistory: () => Promise.resolve(),
-  establishRealtimeChannels: () => {}
-};
-
 // The legacy visual dispatch simulator is compiled out of production builds and
 // never participates in API-backed rider authority or delivery mutations.
 const allowVisualSimulator = import.meta.env.DEV;
@@ -5147,6 +4375,8 @@ const allowVisualSimulator = import.meta.env.DEV;
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const firebaseUidRef = useRef<string | null>(null);
+  const readGate = useRef(createRiderReadGate());
+  const currentSession = useCallback((uid: string, generation: number) => firebaseUidRef.current === uid && readGate.current.generation() === generation, []);
   const [profile, setProfile] = useState<RiderProfile | null>(null);
   const [profileMissing, setProfileMissing] = useState(false);
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
@@ -5338,96 +4568,13 @@ export function App() {
     return () => clearInterval(interval);
   }, [simulatedOrders, dispatchState]);
 
-  const [cashOnHand, setCashOnHand] = useState<number>(() => {
-    return Number(localStorage.getItem('localeats_cash_on_hand') || '0');
-  });
-
+  // Cash/payment and recent routes are not persisted in global browser storage.
+  const [cashOnHand, setCashOnHand] = useState(0);
   useEffect(() => {
-    localStorage.setItem('localeats_cash_on_hand', cashOnHand.toString());
-  }, [cashOnHand]);
-
-  const channelsRef = useRef<Record<string, import('@supabase/supabase-js').RealtimeChannel>>({});
-
-  // Save profile to saved accounts for Facebook-style recollection
-  useEffect(() => {
-    if (user && profile) {
-      try {
-        const savedProfilesStr = localStorage.getItem('localeats_saved_profiles');
-        const savedProfiles: SavedProfile[] = savedProfilesStr ? JSON.parse(savedProfilesStr) : [];
-        
-        const existingIndex = savedProfiles.findIndex(p => p.id === profile.id);
-        const newProfileItem = {
-          id: profile.id,
-          email: user.email || '',
-          name: profile.name || '',
-          full_name: profile.full_name || '',
-          photo_url: profile.photo_url || localStorage.getItem(`localeats_avatar_${profile.id}`) || '',
-          phone: profile.phone || '',
-          vehicle_type: profile.vehicle_type || 'Road',
-          total_earnings: profile.total_earnings || 0,
-          total_deliveries: profile.total_deliveries || 0,
-          active_points: profile.active_points || 0,
-          lastUsedAt: Date.now()
-        };
-        
-        if (existingIndex > -1) {
-          savedProfiles[existingIndex] = { ...savedProfiles[existingIndex], ...newProfileItem };
-        } else {
-          savedProfiles.push(newProfileItem);
-        }
-        
-        // Sort and keep top 4
-        savedProfiles.sort((a, b) => b.lastUsedAt - a.lastUsedAt);
-        localStorage.setItem('localeats_saved_profiles', JSON.stringify(savedProfiles.slice(0, 4)));
-      } catch (err) {
-        console.error('Failed to cache profile in local device switcher:', err);
-      }
+    for (const key of ['loc_sync_queue','localeats_active_orders','localeats_available_orders','localeats_saved_profiles','localeats_cash_on_hand','localeats_pending_route','localeats_recent_routes']) {
+      try { localStorage.removeItem(key); } catch { /* browser storage may be blocked */ }
     }
-  }, [user, profile]);
-
-  // Minimum Viable Trip Filter: Commit pending route if navigation (view === 'move') remains active for > 2 minutes (120 seconds)
-  useEffect(() => {
-    if (view !== 'move') return;
-
-    const interval = setInterval(() => {
-      try {
-        const pendingStr = localStorage.getItem('localeats_pending_route');
-        if (!pendingStr) return;
-
-        const pending = JSON.parse(pendingStr);
-        if (pending && !pending.committed) {
-          const elapsedMs = Date.now() - pending.timestamp;
-          if (elapsedMs >= 120000) { // 2 minutes
-            // Commit to recent routes!
-            const recent = JSON.parse(localStorage.getItem('localeats_recent_routes') || '[]');
-            const newRoute = {
-              id: Date.now().toString(),
-              name: pending.name,
-              lat: pending.lat,
-              lng: pending.lng,
-              timestamp: Date.now()
-            };
-            const filtered = recent.filter((r: {lat: number, lng: number}) => !(r.lat === pending.lat && r.lng === pending.lng));
-            const updated = [newRoute, ...filtered].slice(0, 5);
-            localStorage.setItem('localeats_recent_routes', JSON.stringify(updated));
-            
-            // Mark pending as committed
-            pending.committed = true;
-            localStorage.setItem('localeats_pending_route', JSON.stringify(pending));
-            
-            toast.success("Route cached offline", {
-              description: `"${pending.name}" added to Recent Routes (minimum trip duration met).`
-            });
-            window.dispatchEvent(new Event('storage'));
-          }
-        }
-      } catch (err) {
-        console.error("Error processing pending route", err);
-      }
-    }, 5000); // Check every 5 seconds
-
-    return () => clearInterval(interval);
-  }, [view]);
+  }, []);
 
   const [isEcoMode, setIsEcoMode] = useState(() => localStorage.getItem('localeats_eco') === 'true');
   const [weather, setWeather] = useState<WeatherData | null>(() => {
@@ -5453,7 +4600,7 @@ export function App() {
   const [cachedTileCount, setCachedTileCount] = useState<number>(0);
   const [cachedSizeStr, setCachedSizeStr] = useState<string>('0.0 MB');
   const [orderQueueCount, setOrderQueueCount] = useState(0);
-  const [locQueueCount, setLocQueueCount] = useState(0);
+  const locQueueCount = 0; // Legacy coordinates are never queued or replayed.
 
   const updateCacheMetricsInApp = useCallback(async () => {
     if (!('caches' in window)) return;
@@ -5469,10 +4616,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    setTimeout(() => updateCacheMetricsInApp(), 0);
-    const interval = setInterval(updateCacheMetricsInApp, 5000);
-    return () => clearInterval(interval);
-  }, [updateCacheMetricsInApp]);
+    if (!isHudExpanded) return;
+    const scheduled = setTimeout(() => void updateCacheMetricsInApp(), 0);
+    return () => clearTimeout(scheduled);
+  }, [isHudExpanded, updateCacheMetricsInApp]);
 
   useEffect(() => {
     const handleStorageChange = () => {
@@ -5485,20 +4632,10 @@ export function App() {
       } catch {
         setOrderQueueCount(0);
       }
-      try {
-        const lQueue = JSON.parse(localStorage.getItem('loc_sync_queue') || '[]');
-        setLocQueueCount(Array.isArray(lQueue) ? lQueue.length : 0);
-      } catch {
-        setLocQueueCount(0);
-      }
     };
     handleStorageChange();
     window.addEventListener('storage', handleStorageChange);
-    const interval = setInterval(handleStorageChange, 1000);
-    return () => {
-      window.removeEventListener('storage', handleStorageChange);
-      clearInterval(interval);
-    };
+    return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
 
   const handleToggleForceOffline = () => {
@@ -5539,9 +4676,6 @@ export function App() {
     return [];
   });
   
-  useEffect(() => {
-    localStorage.setItem('localeats_available_orders', JSON.stringify(availableOrders));
-  }, [availableOrders]);
   
   const [declinedOrderIds, setDeclinedOrderIds] = useState<string[]>([]);
   
@@ -5557,39 +4691,6 @@ export function App() {
   const pendingOverlayOrder = useMemo(() => {
     return visibleAvailableOrders.find(o => !declinedOrderIds.includes(o.id));
   }, [visibleAvailableOrders, declinedOrderIds]);
-
-  const [merchantAllowExternal] = useState(() => {
-    const saved = localStorage.getItem('localeats_merchant_allow_external');
-    return saved !== 'false';
-  });
-  const [merchantCashTrust] = useState(() => {
-    const saved = localStorage.getItem('localeats_merchant_cash_trust');
-    return saved !== 'false';
-  });
-  const [merchantAutoLook] = useState(() => {
-    const saved = localStorage.getItem('localeats_merchant_auto_look');
-    return saved !== 'false';
-  });
-  const [dispatchToMarketplace] = useState<Record<string, boolean>>(() => {
-    const saved = localStorage.getItem('localeats_dispatch_to_marketplace');
-    return safeJsonParse<Record<string, boolean>>(saved, {});
-  });
-
-  useEffect(() => {
-    localStorage.setItem('localeats_merchant_allow_external', String(merchantAllowExternal));
-  }, [merchantAllowExternal]);
-
-  useEffect(() => {
-    localStorage.setItem('localeats_merchant_cash_trust', String(merchantCashTrust));
-  }, [merchantCashTrust]);
-
-  useEffect(() => {
-    localStorage.setItem('localeats_merchant_auto_look', String(merchantAutoLook));
-  }, [merchantAutoLook]);
-
-  useEffect(() => {
-    localStorage.setItem('localeats_dispatch_to_marketplace', JSON.stringify(dispatchToMarketplace));
-  }, [dispatchToMarketplace]);
 
   const { level: batteryLevel, charging: batteryCharging } = useBatteryStatus();
   const hasAlertedBatteryRef = useRef(false);
@@ -5723,8 +4824,7 @@ export function App() {
   // State Persistence Protocol
   useEffect(() => {
     localStorage.setItem('localeats_view', view);
-    localStorage.setItem('localeats_active_orders', JSON.stringify(activeOrders));
-  }, [view, activeOrders]);
+  }, [view]);
   const [showOnboarding, setShowOnboarding] = useState(() => {
     return localStorage.getItem('localeats_onboarding_seen') !== 'true';
   });
@@ -5738,15 +4838,16 @@ export function App() {
     // legacy
   };
 
-  const isFetchingProfileRef = useRef(false);
-
   const fetchProfile = useCallback(async () => {
-    if (!user || isFetchingProfileRef.current) return;
-    isFetchingProfileRef.current = true;
+    if (!user) return;
+    const gate = readGate.current;
+    const ticket = gate.begin('profile');
+    if (!ticket) return;
     addBootLog('INIT PROTOCOL: PROFILE_SYNC');
     setProfileLoadError(null);
     try {
       const authoritativeProfile = await getRiderProfile();
+      if (!gate.current(ticket)) return;
       const serverProfile = mapAccessProfile(authoritativeProfile);
       setProfile(current => current?.current_latitude != null && current.current_longitude != null
         ? {
@@ -5758,6 +4859,7 @@ export function App() {
       setProfileMissing(false);
       if (localStorage.getItem('localeats_onboarding_seen') !== 'true') setShowOnboarding(true);
     } catch (error) {
+      if (!gate.current(ticket)) return;
       setProfile(null);
       if (error instanceof RiderAccessError && error.status === 404) {
         setProfileMissing(true);
@@ -5766,45 +4868,40 @@ export function App() {
         setProfileLoadError(error instanceof Error ? error.message : 'Unable to load your rider profile.');
       }
     } finally {
-      isFetchingProfileRef.current = false;
-      setLoading(false);
+      if (gate.current(ticket)) setLoading(false);
+      gate.end(ticket);
     }
   }, [user]);
 
   const refreshVerification = useCallback(async () => {
+    const generation = readGate.current.generation();
     setVerificationRefreshing(true);
     try {
       await fetchProfile();
     } finally {
-      setVerificationRefreshing(false);
+      if (readGate.current.generation() === generation) setVerificationRefreshing(false);
     }
   }, [fetchProfile]);
 
-  const isFetchingConnRef = useRef(false);
-
-  const runConnectionDiagnostics = useCallback(async () => {
-    if (!user) return [];
-    try {
-      return await getRiderConnections();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to refresh shop connections.');
-      return [];
-    }
-  }, [user]);
-
+  const riderIsOnline = profile?.is_online;
+  const riderVerification = profile?.verification_status;
   const fetchConnectionsAndOrders = useCallback(async () => {
-    if (!user || isFetchingConnRef.current) return;
-    isFetchingConnRef.current = true;
+    if (!user) return;
+    const gate = readGate.current;
+    const ticket = gate.begin('connections');
+    if (!ticket) return;
     try {
-      const connectionData = await runConnectionDiagnostics();
+      const connectionData = await getRiderConnections();
+      if (!gate.current(ticket)) return;
       setConnections(connectionData as ShopConnection[]);
 
-      if (!profile?.is_online || profile.verification_status !== 'approved') {
+      if (!riderIsOnline || riderVerification !== 'approved') {
         setAvailableOrders([]);
         return;
       }
 
       const result = await fetchAvailableDeliveries();
+      if (!gate.current(ticket) || !profileRef.current?.is_online || profileRef.current.verification_status !== 'approved') return;
       if (!result.success || !result.data) {
         setAvailableOrders([]);
         console.warn("Authoritative rider API unavailable:", result.error?.message);
@@ -5812,11 +4909,10 @@ export function App() {
       }
 
       const confirmedOrders = result.data.map((order) => ({
-        ...order,
-        id: String(order.id),
+        ...riderOrderForView(order),
         shop_id: String(order.shop_id),
-        total_price: Number(order.total_price ?? 0),
-        delivery_fee: Number(order.delivery_fee ?? 0),
+        total_price: Number(order.total_price),
+        delivery_fee: Number(order.delivery_fee),
       })) as unknown as DeliveryOrder[];
 
       setAvailableOrders((previous) => {
@@ -5831,16 +4927,19 @@ export function App() {
         return confirmedOrders;
       });
       setSurgeMultiplier(1);
+    } catch (error) {
+      if (gate.current(ticket)) { setAvailableOrders([]); console.warn('Rider connection refresh failed:', getErrorMessage(error)); }
     } finally {
-      isFetchingConnRef.current = false;
+      gate.end(ticket);
     }
   }, [
     user,
-    profile?.is_online,
-    profile?.verification_status,
+    riderIsOnline,
+    riderVerification,
+    setAvailableOrders,
+    setSurgeMultiplier,
     notificationTitle,
     notificationBody,
-    runConnectionDiagnostics,
   ]);
 
   const clearCacheAndRefreshOrders = useCallback(async () => {
@@ -5852,48 +4951,45 @@ export function App() {
     setSimulatedOrders([]);
     setDeclinedOrderIds([]);
     toast.info('Local cache cleared. Resyncing store uplinks & marketplace orders...');
-    await runConnectionDiagnostics();
     await fetchConnectionsAndOrders();
-    toast.success('Orders & Connections fully resynced!', {
-      icon: <Zap className="w-4 h-4 text-[#39FF14]" />
-    });
-  }, [runConnectionDiagnostics, fetchConnectionsAndOrders, setAvailableOrders, setSimulatedOrders, setDeclinedOrderIds]);
+  }, [fetchConnectionsAndOrders, setAvailableOrders, setSimulatedOrders, setDeclinedOrderIds]);
 
-  const fetchActiveOrdersAndHistory = useCallback(async () => {
+  const fetchActiveOrdersAndHistory = useCallback(async (includeHistory = true) => {
     if (!user) return;
+    const gate = readGate.current;
+    const ticket = gate.begin('orders');
+    if (!ticket) return;
     try {
       const [activeResult, historyResult] = await Promise.all([
         fetchRiderDeliveries('active'),
-        fetchRiderDeliveries('history'),
+        includeHistory ? fetchRiderDeliveries('history') : Promise.resolve(null),
       ]);
+      if (!gate.current(ticket)) return;
 
       if (!activeResult.success || !activeResult.data) {
         setActiveOrders([]);
         console.warn('Authoritative active deliveries unavailable:', activeResult.error?.message);
       } else {
         setActiveOrders(activeResult.data.map((order) => ({
-          ...order,
-          id: String(order.id),
+          ...riderOrderForView(order),
           restaurant_name: String(order.restaurant_name || 'Local Merchant'),
         })) as unknown as DeliveryOrder[]);
       }
 
+      if (!historyResult) return;
       if (!historyResult.success || !historyResult.data) {
         setHistory([]);
         console.warn('Authoritative delivery history unavailable:', historyResult.error?.message);
         return;
       }
       setHistory(historyResult.data.map((order) => ({
-        ...order,
-        id: String(order.id),
+        ...riderOrderForView(order),
         restaurant_name: String(order.restaurant_name || 'Local Merchant'),
       })) as unknown as DeliveryOrder[]);
     } catch (error) {
-      setActiveOrders([]);
-      setHistory([]);
-      console.warn('Authoritative rider delivery refresh failed:', getErrorMessage(error));
-    }
-  }, [user]);
+      if (gate.current(ticket)) { setActiveOrders([]); if (includeHistory) setHistory([]); console.warn('Authoritative rider delivery refresh failed:', getErrorMessage(error)); }
+    } finally { gate.end(ticket); }
+  }, [user, setActiveOrders, setHistory]);
 
   // Granular Notifications Protocol
   useEffect(() => {
@@ -5913,380 +5009,67 @@ export function App() {
     prevActiveOrdersRef.current = activeOrders;
   }, [activeOrders]);
 
-  // App Resilience Protocol: Sync on Visibility Change
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        addBootLog('SYS_RESUME: RE-ESTABLISHING Frequencies');
-        // Hardware-level socket recovery
-        let socketsRebuilt = false;
-        Object.entries(channelsRef.current).forEach(([key, ch]) => {
-           const channel = ch as import('@supabase/supabase-js').RealtimeChannel;
-           // @ts-expect-error: RealtimeChannel state internal
-           if (channel.state !== 'joined' && channel.state !== 'SUBSCRIBED') {
-             addBootLog(`SYS_RESUME: Zombie socket detected on ${key}. Rebinding...`);
-             getSupabase().removeChannel(channel);
-             delete channelsRef.current[key];
-             socketsRebuilt = true;
-           }
-        });
-        
-        // Trigger manual sync of critical data as an async fallback
-        if (user) {
-          fetchProfile();
-          if (socketsRebuilt || Object.keys(channelsRef.current).length === 0) {
-            // Re-establish deleted or missing realtime channels cleanly
-            refHolder.establishRealtimeChannels();
-            refHolder.fetchConnectionsAndOrders();
-            refHolder.fetchActiveOrdersAndHistory();
-          }
-          // Trigger a state update to force re-evaluation.
-          setNow(Date.now());
-        }
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
-
-  const lastLocationUpdateRef = useRef<{lat: number, lng: number, time: number} | null>(null);
-  const isMockedRef = useRef<boolean>(false);
-  const stationaryTicksRef = useRef<number>(0);
-  const isSyncingLocationRef = useRef<boolean>(false);
-  const hasWarnedLegacyOrderQueueRef = useRef<boolean>(false);
-
-  // Robust Network-Agnostic Transactional Queue Replay System
-  
-  const syncLocationQueue = useCallback(async () => {
-    if (!navigator.onLine || isSupabaseMocked() || !user || isSyncingLocationRef.current) return;
-    isSyncingLocationRef.current = true;
-
-    interface LocSyncItem {
-      lat: number;
-      lng: number;
-      heading: number;
-      speed: number;
-      captured_at: string;
-      is_mocked: boolean;
-      suspicious: boolean;
-      orders: string[];
-    }
-
-    try {
-      const queueStr = localStorage.getItem('loc_sync_queue');
-      if (!queueStr) {
-        isSyncingLocationRef.current = false;
-        return;
-      }
-      const queue = safeJsonParse<LocSyncItem[]>(queueStr, []);
-      if (!Array.isArray(queue) || queue.length === 0) {
-        isSyncingLocationRef.current = false;
-        return;
-      }
-      
-      const remainingQueue = [...queue];
-      
-      for (const item of queue) {
-        if (!navigator.onLine) break;
-        
-        try {
-          const locationPushes = (item.orders || []).map(orderId => 
-            getSupabase().from('rider_locations').insert({
-              rider_id: user.id, 
-              order_id: orderId, 
-              latitude: item.lat, 
-              longitude: item.lng,
-              heading: Math.round(item.heading), 
-              speed: item.speed, 
-              timestamp: item.captured_at,
-              is_mocked: item.is_mocked, 
-              suspicious: item.suspicious
-            })
-          );
-          
-          if (locationPushes.length > 0) {
-            await fetchWithRetry(async () => {
-              const results = await Promise.all(locationPushes);
-              const errResult = results.find(r => r.error);
-              if (errResult?.error) throw errResult.error;
-              return results;
-            }, 2, 1000, 8000);
-          }
-          
-          const index = remainingQueue.findIndex(q => q.captured_at === item.captured_at && q.lat === item.lat);
-          if (index > -1) {
-            remainingQueue.splice(index, 1);
-            if (remainingQueue.length > 0) {
-              localStorage.setItem('loc_sync_queue', JSON.stringify(remainingQueue));
-            } else {
-              localStorage.removeItem('loc_sync_queue');
-            }
-          }
-        } catch (itemErr) {
-          console.info('Location sync item cached locally (postponed):', itemErr);
-          // Keep remaining queue bounded
-          if (remainingQueue.length > 50) {
-            remainingQueue.splice(0, remainingQueue.length - 50);
-            localStorage.setItem('loc_sync_queue', JSON.stringify(remainingQueue));
-          }
-          break;
-        }
-      }
-    } catch (e) {
-      console.info('Location sync queue notice:', e);
-    } finally {
-      isSyncingLocationRef.current = false;
-    }
-  }, [user]);
-
+  const isMockedRef = useRef(false);
+  const lastLocalPosition = useRef<LocalRiderPosition | null>(null);
+  const hasWarnedLegacyOrderQueueRef = useRef(false);
   const warnAboutLegacyOrderQueue = useCallback(() => {
     const queuedActions = safeJsonParse<unknown[]>(localStorage.getItem('order_sync_queue'), []);
-    if (!Array.isArray(queuedActions) || queuedActions.length === 0 || hasWarnedLegacyOrderQueueRef.current) return;
+    if (!Array.isArray(queuedActions) || !queuedActions.length || hasWarnedLegacyOrderQueueRef.current) return;
     hasWarnedLegacyOrderQueueRef.current = true;
-    addBootLog(`SAFETY_BLOCK: ${queuedActions.length} legacy offline order action(s) will not be replayed.`);
-    console.warn('Legacy offline order actions were preserved for review and were not sent to the server.');
+    console.warn('Legacy offline order actions were not sent to the server.');
   }, []);
+
+  // Single visible-page GPS watcher, for this rider's local navigation only.
+  // Remote tracking needs a server-authorized active-delivery telemetry endpoint.
   useEffect(() => {
-    if (!user || !profile?.is_online) return;
-
+    if (!user || !('geolocation' in navigator)) return;
+    const uid = user.id;
+    const generation = readGate.current.generation();
+    let disposed = false;
+    let denied = false;
     let watchId: number | null = null;
-
-    const getHaversineDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-      const R = 6371e3;
-      const p1 = lat1 * Math.PI/180;
-      const p2 = lat2 * Math.PI/180;
-      const dp = (lat2-lat1) * Math.PI/180;
-      const dl = (lon2-lon1) * Math.PI/180;
-      const a = Math.sin(dp/2) * Math.sin(dp/2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl/2) * Math.sin(dl/2);
-      return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)));
+    let watcherGeneration = 0;
+    const clear = () => {
+      watcherGeneration++;
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+      lastLocalPosition.current = null;
+      if (currentSession(uid, generation)) {
+        setProfile(prev => prev ? { ...prev, current_latitude: undefined, current_longitude: undefined } : prev);
+      }
     };
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const updateLocation = async (pos: GeolocationPosition | { coords: any, timestamp: number, isFallback?: boolean }) => {
-      const lat = pos.coords.latitude;
-      const lng = pos.coords.longitude;
-      const accuracy = pos.coords.accuracy;
-      
-      const heading = pos.coords.heading || 0;
-      const speed = pos.coords.speed || 0;
-      const captured_at = 'timestamp' in pos ? new Date(pos.timestamp).toISOString() : new Date().toISOString();
-      let is_mocked = ('isFallback' in pos) ? !!pos.isFallback : false;
-      
-      // Instantly propagate location tracking details to local Profile state for lag-free real-time rendering on map
-      setProfile(prev => prev ? {
-        ...prev,
-        current_latitude: lat,
-        current_longitude: lng,
-        updated_at: new Date().toISOString()
-      } : null);
-
-      // Native OS wrapper mock detection
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      if ((pos as any).mocked || (pos as unknown as any).is_mocked) {
-        is_mocked = true;
-      }
-      isMockedRef.current = is_mocked;
-      const suspicious = is_mocked;
-
-      // Regional Boundary Validation (Tembisa, Ivory Park, Kaalfontein Sector)
-      // Roughly -26.1 to -25.9 Lat, 28.1 to 28.3 Lng
-      if (lat > -25.8 || lat < -26.1 || lng < 28.0 || lng > 28.4) {
-        if (!isSupabaseMocked()) {
-          console.warn('OUT_OF_SECTOR_VECTORED: GPS reporting coordinates outside pilot zone.');
-        }
-      }
-
-      const now = Date.now();
-      const lastLoc = lastLocationUpdateRef.current;
-      
-      const dist = lastLoc ? getHaversineDistance(lastLoc.lat, lastLoc.lng, lat, lng) : Infinity;
-      const timeElapsed = lastLoc ? now - lastLoc.time : Infinity;
-      
-      // Geolocation Battery & Data Optimizer (Egress Control & Adaptive Throttling)
-      let timeThreshold = 8000;  // minimum interval of 5-10 seconds (8s default)
-      let distThreshold = 20;    // minimum 20 meters physical displacement threshold
-
-      // Adjust distance threshold for low accuracy to ignore high-density GPS jitter
-      if (accuracy && accuracy > 35) {
-        distThreshold = 30; 
-      }
-
-      const isStationary = dist < 3;
-      if (isStationary) {
-        stationaryTicksRef.current += 1;
-      } else {
-        stationaryTicksRef.current = 0;
-      }
-
-      // Calculate adaptive intervals based on battery profiles (Eco mode), background state, and stationary count
-      if (isEcoMode) {
-        timeThreshold = 30000; // Base 30s for Eco mode
-        if (stationaryTicksRef.current > 4) {
-          timeThreshold = 180000; // 3 minutes cooldown if static
-        } else if (stationaryTicksRef.current > 2) {
-          timeThreshold = 90000;  // 1.5 minutes cooldown 
-        }
-      } else {
-        if (stationaryTicksRef.current > 8) {
-          timeThreshold = 120000; // 2 minutes cooldown if static in performance mode
-        } else if (stationaryTicksRef.current > 4) {
-          timeThreshold = 60000;  // 1 minute cooldown
-        }
-      }
-
-      // If document is backgrounded (hidden), apply defensive throttling limits to satisfy OS throttling models
-      if (document.hidden) {
-        timeThreshold = Math.max(timeThreshold, isEcoMode ? 300000 : 90000); // Max 5m (Eco) or 1.5m (Perf)
-      }
-
-      // Check if throttling thresholds are satisfied before processing the sync event
-      if (dist < distThreshold && timeElapsed < timeThreshold) {
+    const update = () => {
+      if (disposed || !currentSession(uid, generation)) return;
+      if (!shouldWatchRider(Boolean(profile?.is_online), profile?.verification_status, !document.hidden)) {
+        clear();
         return;
       }
-
-      lastLocationUpdateRef.current = { lat, lng, time: now };
-
-      if (accuracy && accuracy > 100) {
-        addBootLog(`GPS_LOW_ACCURACY: ${accuracy.toFixed(0)}m - High density interference possible`);
-      }
-
-      try {
-        if (isSupabaseMocked()) {
-          return;
+      if (watchId !== null || denied) return;
+      const watch = ++watcherGeneration;
+      watchId = navigator.geolocation.watchPosition(position => {
+        if (disposed || watch !== watcherGeneration || !currentSession(uid, generation) || document.hidden) return;
+        const native = position as GeolocationPosition & { mocked?: boolean; is_mocked?: boolean };
+        const point: LocalRiderPosition = {latitude: position.coords.latitude, longitude: position.coords.longitude,
+          accuracy: position.coords.accuracy, timestamp: position.timestamp, mocked: Boolean(native.mocked || native.is_mocked)};
+        isMockedRef.current = point.mocked;
+        if (point.mocked) { clear(); denied = true; toast.error('Real location is required. Turn off mock location and reopen this screen.'); return; }
+        if (!acceptLocalPosition(point, lastLocalPosition.current, Date.now(), isEcoMode)) return;
+        lastLocalPosition.current = point;
+        setProfile(prev => prev ? { ...prev, current_latitude: point.latitude, current_longitude: point.longitude } : prev);
+      }, error => {
+        if (disposed || watch !== watcherGeneration || !currentSession(uid, generation)) return;
+        if (error.code === 1) {
+          denied = true; clear();
+          toast.error('Location blocked. Enable location in browser settings, then reopen this screen.', { id: 'gps-error' });
+        } else {
+          toast.warning('Location unavailable. Check your signal.', { id: 'gps-warning' });
         }
-        // Telemetry is separate from profile authority and requires an approved shop relationship.
-        const hasActiveConnection = connections.some(connection => connection.status === 'approved');
-        if (!hasActiveConnection) {
-          return;
-        }
-
-        // Share real-time vector only while travelling to the customer.
-        const customerTravelOrders = activeOrders.filter(o => o.delivery_status === 'picked_up' || o.delivery_status === 'delivering');
-        if (customerTravelOrders.length > 0) {
-          const locationPushes = customerTravelOrders.map(async (order) => {
-            return getSupabase()
-              .from('rider_locations')
-              .insert({
-                rider_id: user.id,
-                order_id: order.id,
-                latitude: lat,
-                longitude: lng,
-                heading: Math.round(heading),
-                speed: parseFloat(speed.toFixed(2)),
-                timestamp: captured_at,
-                is_mocked,
-                suspicious
-              });
-          });
-          const results = await Promise.all(locationPushes);
-          const errResult = results.find(r => r && 'error' in r && r.error);
-          if (errResult && 'error' in errResult && errResult.error) {
-            throw errResult.error;
-          }
-        }
-      } catch (e) {
-        console.info('Location telemetry sync operating in local queue mode:', e instanceof Error ? e.message : e);
-        addBootLog('SYNC_INFO: TELEMETRY_CACHED_LOCALLY');
-        
-        try {
-          const queueStr = localStorage.getItem('loc_sync_queue');
-          const queue = queueStr ? JSON.parse(queueStr) : [];
-          queue.push({
-            lat, lng, heading, speed, captured_at, is_mocked, suspicious,
-            orders: activeOrders.filter(o => o.delivery_status === 'picked_up' || o.delivery_status === 'delivering').map(o => o.id)
-          });
-          if (queue.length > 50) queue.shift();
-          localStorage.setItem('loc_sync_queue', JSON.stringify(queue));
-        } catch (storageErr) {
-          console.info("Location queue local storage note:", storageErr);
-        }
-      }
+      }, { enableHighAccuracy: !isEcoMode, timeout: 30_000, maximumAge: isEcoMode ? 30_000 : 5_000 });
     };
-
-
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-         if ("geolocation" in navigator) {
-           navigator.geolocation.getCurrentPosition((pos) => {
-             updateLocation(pos).catch(err => console.warn('Telemetry sync error on visibility change:', err));
-           }, () => {}, { enableHighAccuracy: true, maximumAge: 0 });
-         }
-         syncLocationQueue();
-         warnAboutLegacyOrderQueue();
-      }
-    };
-    
-    const handleOnline = () => {
-      syncLocationQueue();
-      warnAboutLegacyOrderQueue();
-    };
-
-    let gpsRetryTimeoutId: NodeJS.Timeout | null = null;
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('online', handleOnline);
-
-    const startGpsWatcher = () => {
-      if (watchId) {
-        navigator.geolocation.clearWatch(watchId);
-        watchId = null;
-      }
-      if (gpsRetryTimeoutId) {
-        clearTimeout(gpsRetryTimeoutId);
-        gpsRetryTimeoutId = null;
-      }
-
-      watchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          updateLocation(pos).catch(err => console.warn('Telemetry stream update error:', err));
-        },
-        (err) => {
-          if (err.code === 1) { // Permission Denied
-             addBootLog('ERROR: GPS_PERM_DENIED');
-             const _isSysOffline = !navigator.onLine;
-             const _isSimOffline = localStorage.getItem('localeats_force_offline') === 'true';
-             if (!_isSysOffline && !_isSimOffline) {
-               toast.error('Location permission denied. Live location is unavailable.', { id: 'gps-error' });
-             }
-          } else if (err.code === 2) { // Position Unavailable
-             addBootLog('SIGNAL_LOST: HIGH_DENSITY_INTERFERENCE');
-             toast.warning('SIGNAL INTERFERENCE: RETRYING...', { id: 'gps-warning' });
-          } else if (err.code === 3) { // Timeout
-             addBootLog('GPS_TIMEOUT: RECALIBRATING...');
-          }
-          
-          // Schedule a auto-retry to re-acquire high-accuracy satellite signals after 30 seconds
-          if (err.code !== 1 && !gpsRetryTimeoutId) {
-            gpsRetryTimeoutId = setTimeout(() => {
-              addBootLog('GPS_LOCK: Re-attempting real-time satellite triangulation...');
-              startGpsWatcher();
-            }, 30000);
-          }
-        },
-        { 
-          enableHighAccuracy: !isEcoMode, 
-          timeout: isEcoMode ? 60000 : 45000, 
-          maximumAge: isEcoMode ? 30000 : 10000 
-        }
-      );
-    };
-
-    if ("geolocation" in navigator) {
-      // Periodic fallback sync if queue exists
-      syncLocationQueue();
-      startGpsWatcher();
-    }
-
-    return () => {
-      if (watchId) navigator.geolocation.clearWatch(watchId);
-      if (gpsRetryTimeoutId) clearTimeout(gpsRetryTimeoutId);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('online', handleOnline);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, profile?.is_online, activeOrders, isEcoMode, warnAboutLegacyOrderQueue]);
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => { disposed = true; watcherGeneration++; if (watchId !== null) navigator.geolocation.clearWatch(watchId); lastLocalPosition.current = null; document.removeEventListener('visibilitychange', update); };
+  }, [user, profile?.is_online, profile?.verification_status, isEcoMode, currentSession]);
 
   const loadingRef = useRef(loading);
   useEffect(() => {
@@ -6312,6 +5095,12 @@ export function App() {
         firebaseUidRef.current = nextFirebaseUid;
 
         if (identityChanged) {
+          readGate.current.reset();
+          isMockedRef.current = false;
+          setCashOnHand(0);
+          setSelectedTrackingOrderId(null);
+          setVerificationRefreshing(false);
+          setHandshakeVerificationState('idle');
           setProfile(null);
           setProfileMissing(false);
           setProfileLoadError(null);
@@ -6330,6 +5119,10 @@ export function App() {
         clearTimeout(bootTimeout);
       }, () => {
         firebaseUidRef.current = null;
+        readGate.current.reset();
+        isMockedRef.current = false;
+        setCashOnHand(0);
+        setSelectedTrackingOrderId(null);
         setUser(null);
         setProfile(null);
         setProfileMissing(false);
@@ -6359,159 +5152,52 @@ export function App() {
     return () => clearInterval(interval);
   }, []);
 
-  // --- REAL-TIME FLEET ORCHESTRATOR ---
-  useEffect(() => {
-    refHolder.fetchConnectionsAndOrders = fetchConnectionsAndOrders;
-  }, [fetchConnectionsAndOrders]);
-
-  useEffect(() => {
-    refHolder.fetchActiveOrdersAndHistory = fetchActiveOrdersAndHistory;
-  }, [fetchActiveOrdersAndHistory]);
-
-  const establishRealtimeChannels = useCallback(() => {
-    if (!user || isSupabaseMocked()) return;
-
-    // Available missions are loaded only from the authoritative LocalEats API.
-    // A short poll below replaces the legacy frontend database listener.
-
-    // Protocol: Active Mission Directives
-    if (!channelsRef.current['active_orders']) {
-      channelsRef.current['active_orders'] = getFreshChannel(`rider_active_orders:${user.id}`)
-        .on('postgres_changes', { 
-          event: '*', 
-          schema: 'public', 
-          table: 'orders', 
-          filter: `rider_id=eq.${user.id}` 
-        }, (payload) => {
-           if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-             const updatedOrder = payload.new as DeliveryOrder;
-             setActiveOrders(prev => {
-                const exists = prev.findIndex(o => o.id === updatedOrder.id);
-                if (exists >= 0) {
-                   const copy = [...prev];
-                   copy[exists] = { ...copy[exists], ...updatedOrder };
-                   return copy;
-                }
-                if (updatedOrder.delivery_status === 'rider_assigned' || updatedOrder.delivery_status === 'picked_up' || updatedOrder.delivery_status === 'delivering') {
-                   return [...prev, updatedOrder];
-                }
-                return prev;
-             });
-             // Also remove from available open pool if accepted by us
-             setAvailableOrders(prev => prev.filter(o => o.id !== updatedOrder.id));
-           } else if (payload.eventType === 'DELETE') {
-             setActiveOrders(prev => prev.filter(o => o.id !== payload.old.id));
-             refHolder.fetchActiveOrdersAndHistory(); // Refresh history
-           }
-        })
-        .subscribe();
-    }
-
-    // Protocol: Relay Nudge Directives
-    if (!channelsRef.current['nudges']) {
-      channelsRef.current['nudges'] = getFreshChannel(`nudges:${user.id}`)
-        .on('postgres_changes', { 
-          event: 'INSERT', 
-          schema: 'public', 
-          table: 'rider_notifications',
-          filter: `rider_id=eq.${user.id}` 
-        }, async payload => {
-          toast.info(`Update from store: ${payload.new.message}`, {
-            duration: 6000,
-            description: 'Store requires your attention.',
-            icon: <Activity className="w-5 h-5 text-[#f59e0b]" />
-          });
-          
-          try {
-             await fetchWithRetry(async () => {
-               const res = await getSupabase()
-                 .from('rider_notifications')
-                 .update({ is_read: true })
-                 .eq('id', payload.new.id);
-               if (res.error) throw res.error;
-               return res;
-             }, 2, 1000, 5000);
-          } catch (e) {
-             console.error('Failed to mark notification as read:', e);
-          }
-        })
-        .subscribe();
-    }
-  }, [user, setActiveOrders, setAvailableOrders]);
-
-  useEffect(() => {
-    refHolder.establishRealtimeChannels = establishRealtimeChannels;
-  }, [establishRealtimeChannels]);
-
-  useEffect(() => {
-    establishRealtimeChannels();
-
-    return () => {
-      Object.values(channelsRef.current).forEach(ch => {
-        getSupabase().removeChannel(ch as import('@supabase/supabase-js').RealtimeChannel);
-      });
-      channelsRef.current = {};
-    };
-  }, [establishRealtimeChannels]);
-
-  // Resilience: Fallback polling for missed WebSocket events due to weak connection
-  useEffect(() => {
-    if (!user || isSupabaseMocked()) return;
-
-    let pollInterval: ReturnType<typeof setInterval>;
-    
-    // Only poll aggressively if online
-    if (profile?.is_online) {
-      pollInterval = setInterval(() => {
-        // Automatically sync latest state in case WS events were dropped
-        refHolder.fetchConnectionsAndOrders();
-        refHolder.fetchActiveOrdersAndHistory();
-      }, 30000); // Poll every 30 seconds
-    }
-
-    return () => {
-      if (pollInterval) clearInterval(pollInterval);
-    };
-  }, [user, profile?.is_online]);
-
-  // Initial Fetches
+  // API-only read reconciliation. No hidden-page polling, raw table subscriptions
+  // or automatic retries of mutations. Active orders remain readable on resume.
   useEffect(() => {
     if (!user) return;
-    const init = async () => {
-      await fetchProfile();
-    };
-    init();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+    const timer = setTimeout(() => void fetchProfile(), 0);
+    return () => clearTimeout(timer);
+  }, [user, fetchProfile]);
 
   useEffect(() => {
     if (!user) return;
-    const init = async () => {
-      await fetchConnectionsAndOrders();
-    };
-    init();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, profile?.is_online, profile?.verification_status]);
+    const timer = setTimeout(() => void fetchConnectionsAndOrders(), 0);
+    return () => clearTimeout(timer);
+  }, [user, fetchConnectionsAndOrders]);
 
   useEffect(() => {
     if (!user) return;
-    const refreshOnFocus = () => {
+    const timer = setTimeout(() => { void fetchActiveOrdersAndHistory(view === 'log'); warnAboutLegacyOrderQueue(); }, 0);
+    return () => clearTimeout(timer);
+  }, [user, fetchActiveOrdersAndHistory, view === 'log', warnAboutLegacyOrderQueue]);
+
+  useEffect(() => {
+    if (!user) return;
+    let lastRefresh = Date.now();
+    const reconcile = (force = false) => {
+      if (document.hidden || !navigator.onLine) return;
+      const elapsed = Date.now() - lastRefresh;
+      if (!force && !shouldRefreshRider(true, true, Boolean(profile?.is_online || activeOrders.length), elapsed)) return;
+      // Focus, visibility and online events can arrive together.
+      if (force && elapsed < 1000) return;
+      lastRefresh = Date.now();
       void fetchProfile();
       void fetchConnectionsAndOrders();
+      void fetchActiveOrdersAndHistory(view === 'log');
     };
-    window.addEventListener('focus', refreshOnFocus);
-    return () => window.removeEventListener('focus', refreshOnFocus);
-  }, [user, fetchProfile, fetchConnectionsAndOrders]);
-
-  // Active Mission & History Sync
-  useEffect(() => {
-    const init = async () => {
-      await fetchActiveOrdersAndHistory();
-      warnAboutLegacyOrderQueue();
+    const wake = () => reconcile(true);
+    const interval = setInterval(() => reconcile(), 30_000);
+    window.addEventListener('focus', wake);
+    window.addEventListener('online', wake);
+    document.addEventListener('visibilitychange', wake);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', wake);
+      window.removeEventListener('online', wake);
+      document.removeEventListener('visibilitychange', wake);
     };
-    init();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchActiveOrdersAndHistory]);
+  }, [user, profile?.is_online, Boolean(activeOrders.length), view === 'log', fetchProfile, fetchConnectionsAndOrders, fetchActiveOrdersAndHistory]);
 
   // Alert assignment sensing hook
   const prevActiveOrdersLengthRef = useRef(0);
@@ -6525,42 +5211,7 @@ export function App() {
     prevActiveOrdersLengthRef.current = activeOrders.length;
   }, [activeOrders.length]);
 
-  // FCM Foreground Notification Listener
-  useEffect(() => {
-    const unsubscribe = onForegroundMessage((payload) => {
-      const title = payload.notification?.title || payload.data?.title || '🚨 Mission Update';
-      const body = payload.notification?.body || payload.data?.body || 'New dispatch or order update received.';
-      
-      try {
-        if ('vibrate' in navigator) {
-          navigator.vibrate([200, 100, 200]);
-        }
-      } catch {
-        // ignore vibration failure
-      }
-
-      toast.info(title, {
-        description: body,
-        duration: 6000
-      });
-    });
-
-    return () => {
-      if (typeof unsubscribe === 'function') {
-        unsubscribe();
-      }
-    };
-  }, []);
-
-  // Automatic FCM Push Token Registration on Login/Restore/Online
-  useEffect(() => {
-    if (user?.id) {
-      registerAndSyncPushToken(user.id).catch((err) => {
-        console.warn('Automatic FCM token registration notice:', err);
-      });
-    }
-  }, [user?.id, profile?.is_online]);
-
+  // Push is intentionally not registered until a rider-scoped server device contract is ready.
   // Actions
   const handleUpdateStatus = useCallback(async (
     orderId: string,
@@ -6579,6 +5230,7 @@ export function App() {
       return false;
     }
 
+    const mutationGeneration = readGate.current.generation();
     const toastId = toast.loading('Confirming delivery state with LocalEats…');
     let result;
     if (status === 'picked_up') {
@@ -6596,7 +5248,8 @@ export function App() {
       return false;
     }
 
-    const confirmedOrder = result.data?.order as unknown as DeliveryOrder | undefined;
+    if (!currentSession(user.id, mutationGeneration)) { toast.dismiss(toastId); return false; }
+    const confirmedOrder = result.data?.order ? riderOrderForView(result.data.order) as unknown as DeliveryOrder : undefined;
     if (!result.success || !confirmedOrder?.id) {
       toast.error(result.error?.message || 'The server did not confirm this delivery change.', { id: toastId });
       return false;
@@ -6652,12 +5305,10 @@ export function App() {
 
       if (currentOrder) {
         if (transcript.includes('picked up') || transcript.includes('collected')) {
-          handleUpdateStatus(currentOrder.id, 'picked_up');
-          toast.success('Voice: Pickup confirmed', { icon: <CheckCircle className="w-5 h-5 text-emerald-500" /> });
+          void handleUpdateStatus(currentOrder.id, 'picked_up');
           handled = true;
         } else if (transcript.includes('delivered') || transcript.includes('completed')) {
-          handleUpdateStatus(currentOrder.id, 'delivered');
-          toast.success('Voice: Delivery completed', { icon: <Target className="w-5 h-5 text-white shadow-xl" /> });
+          toast.info('Use the delivery confirmation button and enter the customer PIN or scan their QR code.');
           handled = true;
         }
       }
@@ -6691,7 +5342,8 @@ export function App() {
   }, [activeOrders, handleUpdateStatus]);
 
   const confirmOnlineToggle = useCallback(async () => {
-    if (!profile) return;
+    if (!profile || !user) return;
+    const generation = readGate.current.generation();
     const newStatus = !profile.is_online;
     if (!canToggleRiderAvailability(profile.verification_status, profile.is_online)) {
       toast.error(getRiderVerificationView(profile.verification_status).message);
@@ -6699,10 +5351,10 @@ export function App() {
     }
     try {
       const confirmed = await setRiderAvailability(newStatus);
+      if (!currentSession(user.id, generation)) return;
       setProfile(current => current ? { ...current, ...mapAccessProfile(confirmed) } : mapAccessProfile(confirmed));
       if (newStatus) {
-        if (user?.id) subscribeToPushNotifications(user.id).catch(console.warn);
-        toast.success('You are online. Connected-shop deliveries remain available where supported; Rider Pool dispatch is being enabled.', { duration: 5000 });
+        toast.success('Availability confirmed. Delivery alerts are not enabled yet.', { duration: 5000 });
       } else {
         setAvailableOrders([]);
         toast.success('System Standby. Taking a break.');
@@ -6724,13 +5376,15 @@ export function App() {
   }, [profile, activeOrders, confirmOnlineToggle]);
 
   const updateVehicle = async (type: UserVehicle) => {
-    if (!profile) return;
+    if (!profile || !user) return;
+    const generation = readGate.current.generation();
     try {
       const confirmed = await saveRiderProfile({
         full_name: profile.full_name || profile.name,
         phone: profile.phone || '',
         vehicle_type: type,
       });
+      if (!currentSession(user.id, generation)) return;
       setProfile(current => current ? { ...current, ...mapAccessProfile(confirmed) } : mapAccessProfile(confirmed));
       toast.success('Vehicle type updated.');
     } catch (error) {
@@ -6760,13 +5414,15 @@ export function App() {
       return;
     }
 
+    const generation = readGate.current.generation();
     const result = await claimDeliveryMission({ order_id: orderId });
+    if (!currentSession(user.id, generation)) return;
     if (!result.success || !result.data?.order) {
       toast.error(result.error?.message || "This delivery could not be claimed.");
       return;
     }
 
-    const confirmedOrder = result.data.order as unknown as DeliveryOrder;
+    const confirmedOrder = riderOrderForView(result.data.order) as unknown as DeliveryOrder;
     setAvailableOrders((current) => current.filter((order) => order.id !== orderId));
     setActiveOrders((current) => [
       ...current.filter((order) => order.id !== orderId),
@@ -6779,12 +5435,14 @@ export function App() {
 
   const handlePair = async (code: string) => {
     if (!user || !profile) return;
-    const cleanCode = code.trim().toUpperCase();
-    if (!/^[A-Z0-9]{6}$/.test(cleanCode)) throw new Error('Enter the 6-character code from the merchant.');
+    const generation = readGate.current.generation();
+    const cleanCode = code.trim();
+    if (!/^\d{6}$/.test(cleanCode)) throw new Error('Enter the 6-digit code from the merchant.');
     addBootLog(`HANDSHAKE_INIT: CODE_${cleanCode}`);
     setHandshakeVerificationState('pending');
     try {
       const requested = await requestRiderConnection(cleanCode);
+      if (!currentSession(user.id, generation)) return;
       setConnections(current => [
         requested as ShopConnection,
         ...current.filter(connection => String(connection.id) !== String(requested.id)),
@@ -6799,12 +5457,13 @@ export function App() {
       });
       setView('hub');
       try {
-        setConnections(await getRiderConnections() as ShopConnection[]);
+        const refreshed = await getRiderConnections();
+        if (currentSession(user.id, generation)) setConnections(refreshed as ShopConnection[]);
       } catch {
         toast.error('Request saved, but shop connections could not be refreshed.');
       }
     } catch (err) {
-      setHandshakeVerificationState('failed');
+      if (currentSession(user.id, generation)) setHandshakeVerificationState('failed');
       throw err;
     }
   };
@@ -7049,7 +5708,7 @@ export function App() {
                       <p className="text-xl font-mono text-white">{orderQueueCount}</p>
                     </div>
                     <div className="bg-black/50 p-3 rounded-xl border border-zinc-800/50">
-                      <p className="text-[9px] text-zinc-500 font-bold uppercase tracking-widest mb-1">Queued Locations</p>
+                      <p className="text-[9px] text-zinc-500 font-bold uppercase tracking-widest mb-1">Legacy location replay disabled</p>
                       <p className="text-xl font-mono text-white">{locQueueCount}</p>
                     </div>
                     <div className="col-span-2 bg-black/50 p-3 rounded-xl border border-zinc-800/50 flex items-center justify-between">
@@ -7078,17 +5737,7 @@ export function App() {
                         Restore Uplink
                       </button>
                     )}
-                    {locQueueCount > 0 && (
-                      <button 
-                        onClick={() => {
-                          syncLocationQueue();
-                          toast.info("Syncing cached location updates...");
-                        }}
-                        className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-black uppercase text-[9px] tracking-widest rounded-lg transition-colors flex items-center justify-center gap-2"
-                      >
-                        <RefreshCw className="w-3 h-3" /> Sync
-                      </button>
-                    )}
+
                   </div>
                 </motion.div>
               )}
@@ -7324,11 +5973,11 @@ export function App() {
                 <div className="grid grid-cols-2 gap-4 mb-8">
                   <div className="bg-zinc-900 border border-zinc-800 p-4 rounded-2xl flex flex-col items-center">
                     <span className="text-[9px] font-black text-orange-500 uppercase tracking-widest mb-1">Travel Time</span>
-                    <span className="text-xl font-mono font-bold text-white">{Math.max(0, Math.floor(Number(pendingOverlayOrder.distance_km || 0) * 3))}:00 MIN</span>
+                    <span className="text-xl font-mono font-bold text-white">Unavailable</span>
                   </div>
                   <div className="bg-zinc-900 border border-zinc-800 p-4 rounded-2xl flex flex-col items-center">
                     <span className="text-[9px] font-black text-yellow-500 uppercase tracking-widest mb-1">Distance</span>
-                    <span className="text-xl font-mono font-bold text-white">{Number(pendingOverlayOrder.distance_km || 0).toFixed(1)} KM</span>
+                    <span className="text-xl font-mono font-bold text-white">{formatRiderDistance(pendingOverlayOrder.distance_km)}</span>
                   </div>
                 </div>
 
@@ -7537,7 +6186,7 @@ export function App() {
                            addBootLog('MANUAL_SYNC_INIT');
                            fetchProfile();
                            fetchConnectionsAndOrders();
-                           toast.success('App connection refreshed successfully.', { icon: <Zap className="w-4 h-4" /> });
+                           toast.info('Checking your connection…');
                          }}
                          className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-black uppercase px-3 py-2 rounded-lg transition-colors border border-zinc-700"
                       >
@@ -7567,7 +6216,7 @@ export function App() {
                             <X className="w-3.5 h-3.5" />
                           </button>
                         </div>
-                        Ensure the merchant has active WiFi and the Rider Terminal is open. If verification stalls or code fails, ask the merchant to regenerate the 6-character Pairing Code.
+                        Ensure the merchant has active WiFi and the Rider Terminal is open. If verification stalls or code fails, ask the merchant to regenerate the 6-digit Pairing Code.
                       </div>
                     </div>
                   )}
@@ -7595,7 +6244,7 @@ export function App() {
                             <div className="text-right">
                               <p className="text-[9px] font-black uppercase tracking-widest text-[#f59e0b]">ETA</p>
                               <p className="text-xl font-mono font-bold text-white leading-none">
-                                {Math.max(1, Math.round((Number(activeOrders[0].distance_km) || 2) * 2.5))}m
+                                —
                               </p>
                             </div>
                             <div className="p-2.5 bg-[#f59e0b]/10 rounded-xl">
@@ -7606,7 +6255,7 @@ export function App() {
                         <div className="flex items-center gap-6">
                            <TelemetryData label="Rider" value={profile?.name || 'Rider-1'} />
                            <TelemetryData label="Next Step" value={(activeOrders[0]?.delivery_status || '').replace('_', ' ').toUpperCase()} />
-                           <TelemetryData label="Earnings" value={`R${Number(activeOrders[0]?.delivery_fee || 0).toFixed(0)}`} />
+                           <TelemetryData label="Delivery fee" value={activeOrders[0]?.delivery_fee != null ? `R${Number(activeOrders[0].delivery_fee).toFixed(2)}` : 'Unavailable'} />
                         </div>
                         <button 
                           onClick={() => setView('move')}
@@ -7665,8 +6314,6 @@ export function App() {
                     profile={profile || undefined}
                     isNavVisible={isGlobalNavVisible}
                     isHighContrastMode={isHighContrastMode}
-                    cashOnHand={cashOnHand}
-                    onDepositCash={() => setCashOnHand(0)}
                   />
                 </div>
               ) : (
@@ -7689,7 +6336,7 @@ export function App() {
             )}
             {view === 'log' && <HistoryView history={history} isHighContrastMode={isHighContrastMode} />}
             {view === 'tracking' && selectedTrackingOrderId && (
-              <OrderTrackingScreen 
+              <OrderTrackingScreen key={`${user.id}:${selectedTrackingOrderId}`} riderLocation={profile.current_latitude != null && profile.current_longitude != null ? [profile.current_latitude, profile.current_longitude] : null}
                 orderId={selectedTrackingOrderId} 
                 onBack={() => setView('move')} 
                 isHighContrastMode={isHighContrastMode}
@@ -7764,7 +6411,7 @@ export function App() {
             transition={{ duration: 0.2, ease: "easeOut" }}
             className="fixed bottom-0 left-0 w-full p-2 sm:p-4 md:p-6 pb-safe z-[60] pointer-events-auto bg-gradient-to-t from-black/80 to-transparent"
           >
-            <div className="max-w-md md:max-w-5xl mx-auto bg-zinc-900/90 backdrop-blur-3xl border border-zinc-800/50 rounded-3xl sm:rounded-[2.5rem] p-1.5 sm:p-2 flex items-center justify-between xl:justify-center xl:gap-10 shadow-2xl">
+            <div className="max-w-md md:max-w-5xl mx-auto bg-zinc-900/90 backdrop-blur-3xl border border-zinc-800/50 rounded-full p-1.5 sm:p-2 flex items-center justify-between xl:justify-center xl:gap-10 shadow-2xl">
               {[
                 { icon: BarChart3, label: 'HOME', view: 'dash' },
                 { icon: List, label: 'ORDERS', view: 'feed' },
@@ -7779,15 +6426,15 @@ export function App() {
                     id={`nav-${item.view}`}
                     onClick={() => setView(item.view as AppView)}
                     className={cn(
-                      "relative flex-1 flex flex-col items-center justify-center min-h-[44px] min-w-[44px] py-1.5 sm:py-3.5 rounded-xl sm:rounded-[2rem] transition-smooth min-w-0 px-1 touch-target", 
+                      "relative flex-1 flex flex-col items-center justify-center min-h-[44px] min-w-[44px] py-1.5 sm:py-3.5 rounded-full transition-smooth min-w-0 px-1 touch-target",
                       isActive 
                         ? "bg-[#f59e0b] text-zinc-950 shadow-xl shadow-[#f59e0b]/25 scale-105 font-bold" 
                         : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/20"
                     )}
                   >
-                    {item.alert && <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-orange-500 rounded-full animate-pulse shadow-[0_0_10px_rgba(249,115,22,0.6)] animate-bounce" />}
+                    {item.alert && <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-orange-500 rounded-full" />}
                     <item.icon className={cn("icon-responsive-sm sm:w-5 sm:h-5 transition-transform duration-300", isActive && "fill-current scale-110")} />
-                    <span className="text-[8px] sm:text-[9px] font-black uppercase mt-1 tracking-tight sm:tracking-wider truncate max-w-full px-0.5 leading-none">{item.label}</span>
+                    <span className="text-[10px] sm:text-[11px] font-semibold mt-1 tracking-tight truncate max-w-full px-0.5 leading-none">{item.label}</span>
                     {isActive && <motion.div layoutId="nav-glow" className="absolute -inset-1 bg-[#f59e0b]/25 blur-xl -z-10 rounded-full" />}
                   </button>
                 );

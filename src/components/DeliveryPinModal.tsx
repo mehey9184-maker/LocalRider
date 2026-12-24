@@ -21,14 +21,9 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!isOpen) {
-      setPin('');
-      setMode('keypad');
-      setError('');
-      setIsSubmitting(false);
-    } else if (mode === 'keypad') {
-      // Auto-focus when modal opens or switches to keypad
-      setTimeout(() => inputRef.current?.focus(), 100);
+    if (isOpen && mode === 'keypad') {
+      const timer = setTimeout(() => inputRef.current?.focus(), 100);
+      return () => clearTimeout(timer);
     }
   }, [isOpen, mode]);
 
@@ -36,7 +31,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
     if (isSubmitting) return;
     setIsSubmitting(true);
     setError('');
-    let accepted = false;
+    let accepted: boolean;
     try {
       accepted = await onSubmit(proof.trim());
     } catch {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { 
   ArrowRight, 
   Play,
@@ -26,45 +26,45 @@ interface RiderInteractiveTourProps {
 const TOUR_STEPS: TourStep[] = [
   {
     targetId: null,
-    title: "Driver Dashboard Initialized",
-    desc: "Greetings, Driver! Welcome to your LocalEats Dashboard. Let's execute a quick interactive tour to show you exactly where to tap and how to navigate.",
+    title: "Welcome, rider",
+    desc: "This short tour shows where your availability, deliveries, activity and profile are.",
     view: 'dash'
   },
   {
     targetId: "dash-online-btn",
-    title: "1. COUPLING TO Local Network",
-    desc: "This availability switch becomes usable after LocalEats approves your Rider account. Going online does not require a shop link; Rider Pool dispatch is being enabled.",
+    title: "Set your availability",
+    desc: "LocalEats must approve your rider account first. Shop pairing is optional, and offers depend on the service being enabled.",
     view: 'dash',
     arrowDir: 'bottom',
     tapTargetLabel: "Toggle Online"
   },
   {
     targetId: "dash-stats-panel",
-    title: "2. PERFORMANCE MULTIPLIER",
-    desc: "Your live session panel logs daily earnings, metrics, and completion statistics. High delivery yields grant priority order dispatches.",
+    title: "Check your activity",
+    desc: "Review recorded delivery fees and completed deliveries. Activity is not a payout confirmation.",
     view: 'dash',
     arrowDir: 'top',
     tapTargetLabel: "Session Stats"
   },
   {
     targetId: "nav-feed",
-    title: "3. DISPATCH MARKETPLACE",
-    desc: "This feed shows connected-shop deliveries where supported. Rider Pool dispatch is not available here yet.",
+    title: "Find offers",
+    desc: "The feed shows delivery offers when the service supports them.",
     view: 'feed',
     arrowDir: 'top',
     tapTargetLabel: "Markets Tab"
   },
   {
     targetId: "nav-move",
-    title: "4. Order Tracking HUD",
-    desc: "Your active route control screen. Tap here to pull up current client coordinates, active delivery progress, maps, and direct customer Comm-Links.",
+    title: "Follow an active delivery",
+    desc: "Review an active delivery, its confirmed status and the next step.",
     view: 'move',
     arrowDir: 'top',
     tapTargetLabel: "Active HUD Tab"
   },
   {
     targetId: "preferred-shop-link-btn",
-    title: "5. OPTIONAL PREFERRED SHOP LINK",
+    title: "Connect a preferred shop",
     desc: "Preferred-shop pairing is optional. It does not control your LocalEats platform verification or Go Online eligibility.",
     view: 'dash',
     arrowDir: 'top',
@@ -72,15 +72,15 @@ const TOUR_STEPS: TourStep[] = [
   },
   {
     targetId: "nav-hub",
-    title: "6. OPERATIONS DIAGNOSTICS",
-    desc: "Your profile terminal. Tap here to toggle Eco-Battery thresholds, register vehicle details, trace performance pings, or verify POPIA privacy standards.",
+    title: "Manage your profile",
+    desc: "Review your vehicle details, battery settings and privacy controls.",
     view: 'hub',
     arrowDir: 'top',
     tapTargetLabel: "Profile Settings Tab"
   },
   {
     targetId: null,
-    title: "Unit Tour Completed",
+    title: "Tour complete",
     desc: "Tour complete. Refresh your verification status after LocalEats review. Once approved, you may go online; dispatch availability depends on supported mission sources.",
     view: 'dash'
   }
@@ -110,8 +110,7 @@ export function RiderInteractiveTour({ onComplete, setView, currentView }: Rider
         height: rect.height
       });
     } else {
-      // Element not rendered yet, retry in 150ms
-      setTimeout(updateTargetCoords, 150);
+      setCoords(null);
     }
   };
 
@@ -121,11 +120,10 @@ export function RiderInteractiveTour({ onComplete, setView, currentView }: Rider
       setView(step.view);
     }
     // Delay slightly to give screen components time to mount
-    const timer = setTimeout(() => {
-      updateTargetCoords();
-    }, 100);
+    const timer = setTimeout(updateTargetCoords, 100);
+    const settleTimer = setTimeout(updateTargetCoords, 400);
 
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); clearTimeout(settleTimer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stepIdx]);
 
@@ -168,6 +166,7 @@ export function RiderInteractiveTour({ onComplete, setView, currentView }: Rider
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="fixed inset-0 z-[9999] overflow-hidden pointer-events-none select-none">
       {/* Absolute full-screen backdrop overlay */}
       <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] transition-all duration-300 pointer-events-auto" />
@@ -190,7 +189,7 @@ export function RiderInteractiveTour({ onComplete, setView, currentView }: Rider
             className="rounded-3xl border-2 border-[#f59e0b] shadow-[0_0_30px_rgba(245,158,11,0.5)] z-[10000] pointer-events-none"
           >
             {/* Visual pulsing ripple inside target */}
-            <span className="absolute -inset-2 rounded-[2rem] border border-dashed border-[#f59e0b]/40 animate-ping" />
+            <span className="absolute -inset-2 rounded-[2rem] border border-dashed border-[#f59e0b]/40" />
             
             {/* Hover Helper Label pointing to the element */}
             {step.tapTargetLabel && (
@@ -203,21 +202,21 @@ export function RiderInteractiveTour({ onComplete, setView, currentView }: Rider
       </AnimatePresence>
 
       {/* Floating Instructions Dialog Card */}
-      <div className="absolute inset-x-4 bottom-28 md:bottom-32 md:max-w-md md:mx-auto flex flex-col items-center pointer-events-auto z-[10005]">
+      <div role="dialog" aria-modal="true" aria-label="Interactive rider guide" className="absolute inset-x-4 bottom-6 sm:bottom-28 md:bottom-32 md:max-w-md md:mx-auto flex flex-col items-center pointer-events-auto z-[10005]">
         <motion.div
           key={stepIdx}
           initial={{ y: 30, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          transition={{ type: "spring", stiffness: 300, damping: 26 }}
-          className="w-full bg-zinc-950 border border-zinc-800/80 rounded-[2.5rem] p-6 shadow-[0_15px_50px_rgba(0,0,0,0.9)] flex flex-col font-mono"
+          transition={{ duration: 0.32, ease: "easeOut" }}
+          className="w-full bg-zinc-950 border border-zinc-800/80 rounded-[28px] p-4 sm:p-6 max-h-[calc(100dvh-48px)] overflow-y-auto shadow-[0_15px_50px_rgba(0,0,0,0.9)] flex flex-col "
         >
           {/* Top Line Tech Tracker */}
           <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2 text-zinc-500 text-[9px] font-black uppercase tracking-widest">
-              <span className="w-1.5 h-1.5 bg-yellow-500 rounded-full animate-pulse" />
-              <span>Rider Tutorial Module</span>
+            <div className="flex items-center gap-2 text-zinc-500 text-xs font-semibold">
+              <span className="w-1.5 h-1.5 bg-yellow-500 rounded-full" />
+              <span>Rider guide</span>
             </div>
-            <div className="text-[9.5px] font-black text-[#f59e0b]">
+            <div className="text-xs font-semibold text-[#f59e0b]">
               {stepIdx + 1} / {TOUR_STEPS.length}
             </div>
           </div>
@@ -226,19 +225,19 @@ export function RiderInteractiveTour({ onComplete, setView, currentView }: Rider
           <div className="flex items-center gap-3.5 mb-3">
             <div className="w-9 h-9 rounded-xl bg-[#f59e0b]/10 flex items-center justify-center text-[#f59e0b] border border-[#f59e0b]/20">
               {stepIdx === 0 ? (
-                <Play className="w-4 h-4 fill-current animate-pulse" />
+                <Play className="w-4 h-4 fill-current" />
               ) : stepIdx === TOUR_STEPS.length - 1 ? (
-                <Award className="w-4 h-4 text-emerald-400 animate-bounce" />
+                <Award className="w-4 h-4 text-emerald-400" />
               ) : (
-                <MousePointerClick className="w-4 h-4 animate-bounce" />
+                <MousePointerClick className="w-4 h-4" />
               )}
             </div>
-            <h3 className="text-[13px] font-black uppercase text-white tracking-widest leading-none">
+            <h3 className="text-base font-bold text-white leading-snug">
               {step.title}
             </h3>
           </div>
 
-          <p className="text-[11px] text-zinc-400 font-sans font-medium leading-relaxed mb-6">
+          <p className="text-sm text-zinc-300 font-sans font-medium leading-relaxed mb-6">
             {step.desc}
           </p>
 
@@ -246,7 +245,7 @@ export function RiderInteractiveTour({ onComplete, setView, currentView }: Rider
           <div className="flex items-center justify-between gap-3 pt-4 border-t border-zinc-900">
             <button
               onClick={handleSkip}
-              className="text-[9px] font-black text-zinc-500 hover:text-zinc-350 uppercase tracking-widest py-1 transition-colors"
+              className="min-h-11 px-2 text-sm font-semibold text-zinc-300 hover:text-zinc-350 uppercase tracking-widest py-1 transition-colors"
             >
               Skip
             </button>
@@ -255,7 +254,8 @@ export function RiderInteractiveTour({ onComplete, setView, currentView }: Rider
               {stepIdx > 0 && (
                 <button
                   onClick={handlePrev}
-                  className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center transition-all active:scale-95"
+                  aria-label="Previous step"
+                  className="w-11 h-11 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center transition-all active:scale-95"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -263,10 +263,10 @@ export function RiderInteractiveTour({ onComplete, setView, currentView }: Rider
 
               <button
                 onClick={handleNext}
-                className="px-5 py-2.5 bg-[#f59e0b] hover:bg-[#d97706] text-black font-black uppercase text-[10px] tracking-widest rounded-xl transition-all active:scale-95 shadow-md flex items-center gap-2"
+                className="min-h-11 px-4 py-2.5 bg-[#f59e0b] hover:bg-[#d97706] text-black font-black uppercase text-sm rounded-xl transition-all active:scale-95 shadow-md flex items-center gap-2"
               >
                 <span>
-                  {stepIdx === TOUR_STEPS.length - 1 ? "LAUNCH CADET" : "CONTINUE"}
+                  {stepIdx === TOUR_STEPS.length - 1 ? "Done" : "Next"}
                 </span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -275,5 +275,6 @@ export function RiderInteractiveTour({ onComplete, setView, currentView }: Rider
         </motion.div>
       </div>
     </div>
+    </MotionConfig>
   );
 }

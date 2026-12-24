@@ -2,7 +2,6 @@ import * as React from 'react';
 import { useState, useEffect, useRef } from 'react';
 import { LifeBuoy } from 'lucide-react';
 import { toast } from 'sonner';
-import { cn } from '../lib/utils';
 
 interface SOSButtonProps {
   riderName: string;
@@ -11,122 +10,102 @@ interface SOSButtonProps {
 export const SOSButton = ({ riderName }: SOSButtonProps) => {
   const [isHolding, setIsHolding] = useState(false);
   const [progress, setProgress] = useState(0);
-  const progressIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const interval = useRef<ReturnType<typeof setInterval> | null>(null);
+  const busy = useRef(false);
+  const mounted = useRef(true);
 
-  const startHold = () => {
-    if (isHolding) return;
-    setIsHolding(true);
-    setProgress(0);
-    
-    if (navigator.vibrate) navigator.vibrate(50);
-    
-    const tickMs = 50;
-    const duration = 2000; // 2 seconds
-    const increment = (tickMs / duration) * 100;
-    let currentProgress = 0;
-
-    progressIntervalRef.current = setInterval(() => {
-      currentProgress += increment;
-      const pct = Math.min(currentProgress, 100);
-      setProgress(pct);
-      
-      if (pct >= 100) {
-        if (progressIntervalRef.current) {
-          clearInterval(progressIntervalRef.current);
-        }
-        triggerSOS();
+  const triggerSOS = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setPreparing(true);
+    let locationUrl: string | undefined;
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        if (!navigator.geolocation) return reject(new Error('Location unavailable'));
+        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: false, timeout: 8000, maximumAge: 0 });
+      });
+      if (Number.isFinite(pos.coords.latitude) && Number.isFinite(pos.coords.longitude)) {
+        locationUrl = `https://www.openstreetmap.org/?mlat=${pos.coords.latitude}&mlon=${pos.coords.longitude}#map=17/${pos.coords.latitude}/${pos.coords.longitude}`;
       }
-    }, tickMs);
+    } catch { /* still allow a text-only share */ }
+    const message = `EMERGENCY: Rider ${riderName} needs help. ${locationUrl ?? 'Location unavailable.'}`;
+    try {
+      if (!mounted.current) return;
+      if (navigator.share) {
+        await navigator.share({ title: 'Rider emergency', text: message });
+        toast.info('Share action completed. Check that your recipient received it.');
+      } else {
+        const opened = window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+        // Browsers may return null even when noopener successfully opens a tab.
+        toast.info(opened ? 'Choose a recipient and send the message.' : 'If WhatsApp opened, choose a recipient and send the message.');
+      }
+    } catch (err) {
+      if (!(err instanceof Error && err.name === 'AbortError')) {
+        toast.error('Could not open sharing. Contact someone directly.');
+      }
+    } finally {
+      busy.current = false;
+      if (mounted.current) setPreparing(false);
+    }
   };
 
   const endHold = () => {
+    if (interval.current !== null) clearInterval(interval.current);
+    interval.current = null;
     setIsHolding(false);
     setProgress(0);
-    if (progressIntervalRef.current) {
-      clearInterval(progressIntervalRef.current);
-    }
   };
 
-  const triggerSOS = async () => {
-    if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
-    
-    let locationUrl = 'Location unknown';
-    try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject);
-      });
-      locationUrl = `https://www.openstreetmap.org/?mlat=${pos.coords.latitude}&mlon=${pos.coords.longitude}#map=17/${pos.coords.latitude}/${pos.coords.longitude}`;
-    } catch {
-      // Fallback location gathering
-    }
-
-    const message = `EMERGENCY: Rider ${riderName} needs help at ${locationUrl}`;
-    
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: '🆘 SOS EMERGENCY - RIDER IN DISTRESS',
-          text: message,
-          url: locationUrl
-        });
-        toast.success('SOS Signal Broadcasted');
-      } catch (err) {
-        if (err instanceof Error && err.name !== 'AbortError') {
-          const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
-          window.open(whatsappUrl, '_blank');
-        }
-      }
-    } else {
-      window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, '_blank');
-    }
-    
-    setIsHolding(false);
+  const startHold = () => {
+    if (interval.current !== null || busy.current) return;
+    setIsHolding(true);
     setProgress(0);
+    const started = performance.now();
+    interval.current = setInterval(() => {
+      const value = Math.min((performance.now() - started) / 20, 100);
+      setProgress(value);
+      if (value >= 100) {
+        endHold();
+        void triggerSOS();
+      }
+    }, 50);
   };
 
   useEffect(() => {
+    mounted.current = true;
     return () => {
-      if (progressIntervalRef.current) {
-        clearInterval(progressIntervalRef.current);
-      }
+      mounted.current = false;
+      if (interval.current !== null) clearInterval(interval.current);
+      interval.current = null;
     };
   }, []);
 
   return (
-    <div 
-      onMouseDown={startHold}
-      onMouseUp={endHold}
-      onMouseLeave={endHold}
-      onTouchStart={startHold}
-      onTouchEnd={endHold}
-      className="p-4 bg-red-600/10 border-2 border-red-500/50 rounded-2xl flex flex-col items-center justify-center gap-2 active:scale-95 transition-all text-red-500 group relative overflow-hidden shadow-[0_0_20px_rgba(239,68,68,0.1)] select-none cursor-pointer h-full min-h-[92px]"
-    >
-      {/* Background glowing layer */}
-      <div className={cn("absolute inset-0 bg-red-500/10 transition-opacity duration-300", isHolding ? "opacity-30" : "opacity-15 animate-pulse")} />
-      
-      {/* Progress animation filling background */}
-      <div 
-        className="absolute bottom-0 left-0 bg-red-600/30 transition-all duration-75 pointer-events-none"
-        style={{ width: `${progress}%`, height: '100%' }}
-      />
-      
-      <LifeBuoy className={cn("w-6 h-6 z-10 duration-200 text-red-500", isHolding ? "scale-110 animate-spin" : "scale-100 animate-bounce")} />
-      
-      <div className="flex flex-col items-center z-10">
-        <span className="text-[10px] font-black uppercase tracking-widest text-white">
-          {isHolding ? `${Math.round(progress)}% HOLD...` : "HOLD 2S FOR SOS"}
+    <div className="rounded-[20px] border border-red-500/30 bg-red-600/5 px-3 py-2">
+      <button
+        type="button"
+        disabled={preparing}
+        onPointerDown={e => { if (e.button === 0) startHold(); }}
+        onPointerUp={endHold}
+        onPointerLeave={endHold}
+        onPointerCancel={endHold}
+        onKeyDown={e => {
+          if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) startHold(); }
+        }}
+        onKeyUp={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); endHold(); } }}
+        onBlur={endHold}
+        className="relative min-h-14 w-full rounded-xl flex items-center gap-3 px-2 text-left overflow-hidden select-none disabled:opacity-60"
+        aria-label="Share emergency message. Hold for two seconds."
+        aria-describedby="rider-sos-caption"
+      >
+        <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-red-600/20 transition-[width] duration-100 pointer-events-none" style={{ width: `${progress}%` }} />
+        <LifeBuoy aria-hidden="true" className="w-6 h-6 shrink-0 relative text-red-400" />
+        <span className="relative flex-1">
+          <span className="block font-semibold text-sm text-white">{preparing ? 'Preparing message…' : 'Share emergency message'}</span>
+          <span id="rider-sos-caption" className="block text-xs font-medium text-red-300">{isHolding ? `Hold… ${Math.round(progress)}%. Release to cancel.` : 'Hold for 2 seconds, then choose a recipient. Not an emergency dispatch service.'}</span>
         </span>
-        <span className="text-[7.5px] font-bold text-red-400 uppercase tracking-wider mt-0.5">
-          {isHolding ? "Release to cancel" : "Emergency protocol"}
-        </span>
-      </div>
-      
-      {/* Visual active pointer indicator */}
-      {isHolding && (
-        <div className="absolute top-2 right-2 w-3.5 h-3.5 rounded-full border border-red-500/30 flex items-center justify-center">
-          <div className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
-        </div>
-      )}
+      </button>
     </div>
   );
 };

@@ -1,4 +1,4 @@
-import { Html5QrcodeScanner } from 'html5-qrcode';
+import { Html5QrcodeScanner, type Html5QrcodeResult } from 'html5-qrcode';
 import React, { useEffect, useRef } from 'react';
 
 const qrcodeRegionId = "html5qr-code-full-region";
@@ -9,7 +9,7 @@ interface Html5QrcodePluginProps {
   aspectRatio?: number;
   disableFlip?: boolean;
   verbose?: boolean;
-  qrCodeSuccessCallback: (decodedText: string, decodedResult: any) => void;
+  qrCodeSuccessCallback: (decodedText: string, decodedResult: Html5QrcodeResult) => void;
   qrCodeErrorCallback?: (errorMessage: string) => void;
 }
 
@@ -18,7 +18,7 @@ export const Html5QrcodePlugin: React.FC<Html5QrcodePluginProps> = (props) => {
 
   useEffect(() => {
     // when component mounts
-    const config: any = {};
+    const config: ConstructorParameters<typeof Html5QrcodeScanner>[1] = {fps: props.fps || 10};
     if (props.fps) {
         config.fps = props.fps;
     }

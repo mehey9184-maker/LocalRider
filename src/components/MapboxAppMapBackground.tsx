@@ -6,35 +6,6 @@ import useSupercluster from 'use-supercluster';
 import { DeliveryOrder } from '../types';
 import { CARTO_DARK_RASTER, CARTO_LIGHT_RASTER } from '../lib/mapStyles';
 
-const useWeatherService = (lat: number | null, lng: number | null) => {
-  const [hasPrecipitation, setHasPrecipitation] = useState(false);
-
-  useEffect(() => {
-    if (lat == null || lng == null) return;
-    const fetchWeather = async () => {
-      try {
-        const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current_weather=true`);
-        const data = await res.json();
-        // WMO code 51 and above generally indicate precipitation (drizzle, rain, snow, etc)
-        const code = data?.current_weather?.weathercode || 0;
-        if (code >= 51) {
-          setHasPrecipitation(true);
-        } else {
-          setHasPrecipitation(false);
-        }
-      } catch (err) {
-        console.error("Failed to fetch weather", err);
-      }
-    };
-    fetchWeather();
-    
-    const interval = setInterval(fetchWeather, 300000); // 5 mins
-    return () => clearInterval(interval);
-  }, [lat, lng]);
-
-  return hasPrecipitation;
-};
-
 const EMPTY_ORDERS_ARRAY: DeliveryOrder[] = [];
 const DEFAULT_MAP_CENTER: [number, number] = [-25.9964, 28.2268];
 
@@ -74,75 +45,19 @@ export const AppMapBackground = React.memo(function AppMapBackground({
 
   const [forceOffline, setForceOffline] = useState(() => localStorage.getItem('localeats_force_offline') === 'true');
 
+  // Demand-only map tiles: the existing service worker caches tiles that the map actually requests.
   useEffect(() => {
-    // Proactively cache Tembisa area tiles for immediate offline rendering
-    const prefetchTembisaTiles = async () => {
-      try {
-        if (!('caches' in window)) return;
-        const cache = await caches.open('localeats-map-tiles-v1');
-        const centerLat = -25.9964;
-        const centerLng = 28.2268;
-        
-        const lon2tile = (lon: number, zoom: number) => Math.floor((lon + 180) / 360 * Math.pow(2, zoom));
-        const lat2tile = (lat: number, zoom: number) => Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * Math.pow(2, zoom));
-        
-        const zLevels = [14, 15, 16];
-        const urlsToFetch: string[] = [];
-        
-        for (const z of zLevels) {
-           const x = lon2tile(centerLng, z);
-           const y = lat2tile(centerLat, z);
-           for (let dx = -1; dx <= 1; dx++) {
-              for (let dy = -1; dy <= 1; dy++) {
-                  urlsToFetch.push(`https://a.basemaps.cartocdn.com/dark_all/${z}/${x+dx}/${y+dy}@2x.png`);
-                  urlsToFetch.push(`https://a.basemaps.cartocdn.com/light_all/${z}/${x+dx}/${y+dy}@2x.png`);
-              }
-           }
-        }
-        
-        for (let i = 0; i < urlsToFetch.length; i += 5) {
-            const batch = urlsToFetch.slice(i, i + 5);
-            await Promise.all(batch.map(async (url) => {
-               const cached = await cache.match(url);
-               if (!cached) {
-                   try {
-                     const res = await fetch(url);
-                     if (res.status === 200) await cache.put(url, res);
-                   } catch { /* ignore */ }
-               }
-            }));
-        }
-      } catch (err) {
-        console.warn('Failed to pre-cache', err);
-      }
-    };
-    
-    const timer = setTimeout(prefetchTembisaTiles, 2000);
-    return () => clearTimeout(timer);
-  }, []);
-
-
-  useEffect(() => {
-    const checkOffline = () => {
-      const isOff = localStorage.getItem('localeats_force_offline') === 'true';
-      if (isOff !== forceOffline) {
-        setForceOffline(isOff);
-      }
-    };
-    const interval = setInterval(checkOffline, 1000);
+    const checkOffline = () => setForceOffline(localStorage.getItem('localeats_force_offline') === 'true');
     window.addEventListener('storage', checkOffline);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('storage', checkOffline);
-    };
-  }, [forceOffline]);
+    return () => window.removeEventListener('storage', checkOffline);
+  }, []);
 
   const [riderPos, setRiderPos] = useState<[number, number] | null>(
     riderLocation || (riderProfileLat != null && riderProfileLng != null ? [riderProfileLat, riderProfileLng] : null)
   );
 
   const [routeCoordinates, setRouteCoordinates] = useState<number[][]>([]);
-  const hasPrecipitation = useWeatherService(riderPos?.[0] ?? null, riderPos?.[1] ?? null);
+  const hasPrecipitation = false; // Weather is deliberately not fetched by the map.
   
   // Keep the map synchronized only with an actual device/profile position.
   useEffect(() => {
@@ -174,60 +89,14 @@ export const AppMapBackground = React.memo(function AppMapBackground({
     return null;
   }, [activeOrder]);
 
-  // Fetch Route from OSRM
+  // A straight-line guide is not road routing. No automatic disclosure of
+  // precise rider/customer endpoints to a public routing service.
   useEffect(() => {
-    if (riderPos && targetPos && activeOrder) {
-      const [rLat, rLng] = riderPos;
-      const [tLat, tLng] = targetPos;
-      
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000); // 6 second timeout
-      
-      const routingUrl = `https://router.project-osrm.org/route/v1/driving/${rLng},${rLat};${tLng},${tLat}?geometries=geojson&overview=full${forceOffline ? '&force_offline=true' : ''}`;
-      
-      fetch(routingUrl, {
-        signal: controller.signal
-      })
-        .then(res => {
-          clearTimeout(timeoutId);
-          return res.json();
-        })
-        .then(data => {
-          if (data.routes?.[0]?.geometry?.coordinates) {
-            setRouteCoordinates(data.routes[0].geometry.coordinates);
-            
-            const distance = data.routes[0].distance; // in meters
-            const duration = data.routes[0].duration; // in seconds
-            
-            if (onDistanceUpdate) onDistanceUpdate(distance);
-            if (onETAUpdate) onETAUpdate(Math.ceil(duration / 60));
-            if (onProgressUpdate) {
-               // mock progress based on some threshold or just send 0, it updates linearly normally
-               onProgressUpdate(10); 
-            }
-          }
-        })
-        .catch(err => {
-          clearTimeout(timeoutId);
-          if (err.name !== 'AbortError' && err.message?.indexOf('abort') === -1) {
-            console.warn("OSRM routing failed", err);
-          }
-          // Fallback to straight line
-          setRouteCoordinates([[rLng, rLat], [tLng, tLat]]);
-        });
-
-      return () => {
-        controller.abort();
-        clearTimeout(timeoutId);
-      };
-    } else {
-      const timer = setTimeout(() => {
-        setRouteCoordinates([]);
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-  }, [riderPos, targetPos, activeOrder, onDistanceUpdate, onETAUpdate, onProgressUpdate, forceOffline]);
-
+    setRouteCoordinates(riderPos && targetPos ? [[riderPos[1], riderPos[0]], [targetPos[1], targetPos[0]]] : []);
+    onETAUpdate?.(0);
+    onDistanceUpdate?.(0);
+    onProgressUpdate?.(0);
+  }, [riderPos, targetPos, onDistanceUpdate, onETAUpdate, onProgressUpdate]);
 
   const [viewState, setViewState] = useState({
     longitude: riderPos?.[1] ?? DEFAULT_MAP_CENTER[1],
@@ -374,10 +243,11 @@ export const AppMapBackground = React.memo(function AppMapBackground({
     options: superclusterOptions
   });
 
-  if (!riderPos) return null;
+  if (!riderPos || !isVisible) return null;
 
   return (
     <div className={`absolute inset-0 z-0 overflow-hidden pointer-events-auto transition-opacity duration-300 ${isVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+      {routeCoordinates.length > 0 && <span className="absolute bottom-8 left-3 z-10 rounded bg-black/85 px-2 py-1 text-xs text-white">Direct line only · use navigation for roads</span>}
       <Map
         ref={mapRef}
         {...viewState}
@@ -426,7 +296,7 @@ export const AppMapBackground = React.memo(function AppMapBackground({
           : (localStorage.getItem('localeats_contrast') === 'true' 
             ? CARTO_LIGHT_RASTER
             : CARTO_DARK_RASTER)}
-        attributionControl={false}
+        attributionControl={true}
         className={(highContrast !== undefined ? highContrast : localStorage.getItem('localeats_contrast') === 'true') ? "brightness-[1.2] contrast-[1.1] saturate-[1.0]" : "brightness-[1.1] contrast-[0.95] saturate-[0.85]"}
         style={{ width: '100%', height: '100%' }}
         transformRequest={(url) => {

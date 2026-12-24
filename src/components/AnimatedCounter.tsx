@@ -1,48 +1,24 @@
 import * as React from 'react';
-import { useState, useEffect } from 'react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 
 interface AnimatedCounterProps {
   value: number;
-  duration?: number;
+  duration?: number; // Retained for existing callers; never interpolate financial values.
   isCurrency?: boolean;
 }
 
-export const AnimatedCounter = React.memo(({ value, duration = 1.0, isCurrency = false }: AnimatedCounterProps) => {
-  const [count, setCount] = useState(0);
-
-  useEffect(() => {
-    let startTime: number | null = null;
-    const startValue = 0;
-    const endValue = value;
-    let frameId: number;
-
-    const step = (timestamp: number) => {
-      if (!startTime) startTime = timestamp;
-      const progress = Math.min((timestamp - startTime) / (duration * 1000), 1);
-      const easedProgress = progress * (2 - progress); // easeOutQuad
-      const currentCount = startValue + easedProgress * (endValue - startValue);
-      setCount(currentCount);
-
-      if (progress < 1) {
-        frameId = requestAnimationFrame(step);
-      }
-    };
-
-    frameId = requestAnimationFrame(step);
-    return () => {
-      cancelAnimationFrame(frameId);
-    };
-  }, [value, duration]);
-
+export const AnimatedCounter = React.memo(({ value, isCurrency = false }: AnimatedCounterProps) => {
+  const reduceMotion = useReducedMotion();
+  // Show the actual value immediately. Animate presentation, not account balances.
+  const label = Number.isFinite(value) ? (isCurrency ? `R ${value.toFixed(2)}` : String(Math.round(value))) : '—';
   return (
     <motion.span
-      initial={{ opacity: 0, scale: 0.95, y: 5 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      transition={{ duration: 0.4, ease: "easeOut" }}
-      className="inline-block"
+      initial={reduceMotion ? false : { opacity: 0.75 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reduceMotion ? 0 : 0.24 }}
+      className="inline-block tabular-nums"
     >
-      {isCurrency ? `R ${count.toFixed(2)}` : Math.round(count)}
+      {label}
     </motion.span>
   );
 });

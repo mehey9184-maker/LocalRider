@@ -1,0 +1,55 @@
+// In-memory deterministic transport, used exclusively by the preview entry.
+import { signedIn } from './firebase-auth';
+type Row=Record<string,unknown>;
+let profile:Row|null=null;
+let connection:Row|null=null;
+let stage='finding_rider';
+let failNext=false;
+let writes=true;
+const now='2026-12-24T18:30:00Z';
+const base={id:'demo-order-01',shop_id:'demo-shop',product_name:'Sample meal',total_price:60,delivery_fee:15,city:'Example town',status:'ready',delivery_type:'delivery',created_at:now,updated_at:now};
+function order(){return {...base,delivery_status:stage,...(stage==='finding_rider'?{}:{rider_id:'demo-rider',restaurant_name:'Example kitchen',customer_name:'Example customer',address:'Example address',phone:'',items:[{name:'Sample meal',quantity:1,price:60}]})};}
+export const status=()=>stage;
+export function prepareDemo(){profile={id:'demo-rider',full_name:'Example rider',phone:'0700000000',vehicle_type:'Road',verification_status:'pending',is_online:false,status:'offline'}; signedIn();}
+export function approveDemo(){if(profile)profile={...profile,verification_status:'approved'};}
+export function approveShop(){if(connection)connection={...connection,status:'approved'};}
+export function failOnce(){failNext=true;}
+export function setWrites(value:boolean){writes=value;}
+function reply(body:Row,code=200){return new Response(JSON.stringify(body),{status:code,headers:{'Content-Type':'application/json'}})}
+const error=(code:string,message:string,status=409)=>reply({success:false,code,error:message},status);
+export async function fixtureFetch(input: RequestInfo|URL,init?:RequestInit) {
+  const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,window.location.href);
+  if(url.origin!=='https://localrider.invalid') throw new Error('External request blocked by rehearsal');
+  const path=url.pathname.replace(/^\/api\/v1\/rider/,'');
+  const method=init?.method??'GET';
+  if(new Headers(init?.headers).get('Authorization')!=='Bearer fb-fixture-token')return error('UNAUTHENTICATED','Sign in first',401);
+  if(failNext){failNext=false;return error('UNAVAILABLE','Demo network failure',503);}
+  if(method!=='GET'&&!writes)return error('DELIVERY_WRITES_DISABLED','Delivery is not enabled. No change saved.',503);
+  const data=init?.body?JSON.parse(String(init.body)):{};
+  if(path==='/profile'){
+    if(method==='POST')profile={id:'demo-rider',full_name:data.full_name,phone:data.phone,vehicle_type:data.vehicle_type,verification_status:profile?.verification_status??'pending',is_online:profile?.is_online??false,status:profile?.status??'offline'};
+    return profile?reply({success:true,profile}):error('PROFILE_NOT_FOUND','Complete rider profile',404);
+  }
+  if(!profile)return error('PROFILE_NOT_FOUND','Complete rider profile',404);
+  if(path==='/connections')return reply({success:true,connections:connection?[connection]:[]});
+  if(path==='/connections/request'&&method==='POST'){
+    if(data.connection_code!=='001234')return error('INVALID_CONNECTION_CODE','Demo code is 001234',422);
+    connection={id:'demo-connection',status:'pending',created_at:now,shop:{id:'demo-shop',name:'Example kitchen'}};
+    return reply({success:true,connection});
+  }
+  if(path==='/availability'&&method==='PATCH'){
+    if(data.is_online&&profile.verification_status!=='approved')return error('RIDER_NOT_APPROVED','Rider approval required',403);
+    profile={...profile,is_online:data.is_online,status:data.is_online?'online':'offline'};
+    return reply({success:true,profile});
+  }
+  if(path==='/orders/available')return reply({success:true,orders:profile.is_online&&connection?.status==='approved'&&stage==='finding_rider'?[order()]:[]});
+  if(path==='/orders/mine')return reply({success:true,orders:url.searchParams.get('scope')==='history'?(stage==='delivered'?[order()]:[]):['rider_assigned','picked_up','delivering'].includes(stage)?[order()]:[]});
+  if(path==='/orders/demo-order-01')return stage!=='finding_rider'?reply({success:true,order:order()}):error('ORDER_NOT_FOUND','Not assigned',404);
+  if(profile.verification_status!=='approved'||connection?.status!=='approved')return error('FORBIDDEN','Rider and shop approval required',403);
+  const next:Record<string,[string,string]>={'claim':['finding_rider','rider_assigned'],'picked-up':['rider_assigned','picked_up'],'delivering':['picked_up','delivering'],'delivered':['delivering','delivered']};
+  const action=path.split('/').at(-1)??'', transition=next[action];
+  if(!transition||method!=='POST'||stage!==transition[0])return error('INVALID_ORDER_TRANSITION','Cannot skip this stage');
+  if(action==='claim'&&!profile.is_online)return error('RIDER_OFFLINE','Go online first');
+  if(action==='delivered'&&data.delivery_pin!=='1234')return error('INVALID_DELIVERY_CONFIRMATION','Incorrect demo PIN');
+  stage=transition[1];return reply({success:true,order:order()});
+}

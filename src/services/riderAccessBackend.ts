@@ -1,7 +1,9 @@
+import { normalizeRiderPairingCode } from '../utils/riderRuntimePolicy';
 import { getAuth } from 'firebase/auth';
 import { getFirebaseApp } from '../lib/firebase';
 import type { RiderVerificationStatus, UserVehicle } from '../types';
 import { isRiderVerificationStatus } from '../utils/riderVerification';
+import { isId, isRecord, RiderApiError, requestRiderPayload } from './riderApiContract';
 
 export type { RiderVerificationStatus } from '../types';
 export type RiderConnectionStatus = 'pending' | 'approved' | 'rejected';
@@ -44,12 +46,6 @@ export class RiderAccessError extends Error {
   }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-
-const isId = (value: unknown): value is string | number =>
-  typeof value === 'string' || typeof value === 'number';
-
 const isVehicle = (value: unknown): value is UserVehicle =>
   value === 'Road' || value === 'MTB' || value === 'E-Bike' || value === 'Motor';
 
@@ -82,59 +78,19 @@ const request = async (
   method: 'GET' | 'POST' | 'PATCH',
   body?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> => {
-  const apiUrl = import.meta.env.VITE_LOCALEATS_API_URL?.replace(/\/+$/, '');
-  if (!apiUrl) throw new RiderAccessError('LocalEats Rider API is not configured.', null, 'NOT_CONFIGURED');
-
   const app = getFirebaseApp();
-  const user = app ? getAuth(app).currentUser : null;
-  if (!user) throw new RiderAccessError('Sign in to continue.', 401, 'UNAUTHENTICATED');
-
-  let response: Response;
   try {
-    const token = await user.getIdToken();
-    response = await fetch(`${apiUrl}/api/v1/rider${path}`, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer fb-${token}`,
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  } catch {
+    return await requestRiderPayload({
+      apiUrl: import.meta.env.VITE_LOCALEATS_API_URL,
+      getCurrentUser: () => app ? getAuth(app).currentUser : null,
+      fetcher: fetch,
+    }, { path, method, body });
+  } catch (error) {
+    if (error instanceof RiderApiError) {
+      throw new RiderAccessError(error.message, error.status, error.code);
+    }
     throw new RiderAccessError('Unable to reach the LocalEats Rider API.', null, 'UNAVAILABLE');
   }
-
-  const contentType = response.headers.get('content-type') ?? '';
-  if (!contentType.includes('application/json')) {
-    throw new RiderAccessError('LocalEats Rider API returned an invalid response.', response.status, 'INVALID_RESPONSE');
-  }
-
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new RiderAccessError('LocalEats Rider API returned invalid JSON.', response.status, 'INVALID_RESPONSE');
-  }
-  if (!isRecord(payload)) {
-    throw new RiderAccessError('LocalEats Rider API returned an invalid response.', response.status, 'INVALID_RESPONSE');
-  }
-  if (!response.ok || payload.success !== true) {
-    const errorPayload = isRecord(payload.error) ? payload.error : null;
-    throw new RiderAccessError(
-      typeof payload.error === 'string'
-        ? payload.error
-        : typeof errorPayload?.message === 'string'
-          ? errorPayload.message
-          : 'Rider request failed.',
-      response.status,
-      typeof payload.code === 'string'
-        ? payload.code
-        : typeof errorPayload?.code === 'string'
-          ? errorPayload.code
-          : 'REQUEST_FAILED',
-    );
-  }
-  return payload;
 };
 
 export const getRiderProfile = async (): Promise<RiderAccessProfile> => {
@@ -175,9 +131,9 @@ export const getRiderConnections = async (): Promise<RiderShopConnection[]> => {
 };
 
 export const requestRiderConnection = async (connectionCode: string): Promise<RiderShopConnection> => {
-  const normalizedConnectionCode = connectionCode.trim().toUpperCase();
-  if (!/^[A-Z0-9]{6}$/.test(normalizedConnectionCode)) {
-    throw new RiderAccessError('Enter the 6-character code from the merchant.', 422, 'INVALID_CONNECTION_CODE');
+  const normalizedConnectionCode = normalizeRiderPairingCode(connectionCode);
+  if (!normalizedConnectionCode) {
+    throw new RiderAccessError('Enter the 6-digit code from the merchant.', 422, 'INVALID_CONNECTION_CODE');
   }
   const payload = await request('/connections/request', 'POST', { connection_code: normalizedConnectionCode });
   if (!isConnection(payload.connection)) {

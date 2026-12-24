@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+dist-rider-rehearsal/
+dist-rider-ui-fixture/

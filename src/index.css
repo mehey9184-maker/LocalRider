@@ -193,3 +193,20 @@ h1, h2, h3, h4, .font-headline {
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite linear;
 }
+
+/* Deliberate keyboard focus and accessible motion, using the existing amber identity. */
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid #f59e0b;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .shimmer-bg, .shimmer-bg-light {
+    animation: none !important;
+  }
+}

@@ -74,6 +74,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
     <AnimatePresence>
       <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 pointer-events-auto">
         <motion.div 
+          role="dialog" aria-modal="true" aria-labelledby="delivery-proof-title"
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -81,8 +82,8 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
         >
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-zinc-900 bg-zinc-900/50">
-            <h2 className="text-white font-bold tracking-wider text-sm">Proof of Delivery</h2>
-            <button onClick={onClose} className="p-2 bg-zinc-900 rounded-full text-zinc-400 hover:text-white">
+            <h2 id="delivery-proof-title" className="text-white font-bold tracking-wider text-sm">Confirm drop-off</h2>
+            <button type="button" aria-label="Close delivery confirmation" disabled={isSubmitting} onClick={onClose} className="p-2 bg-zinc-900 rounded-full text-zinc-400 hover:text-white">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -90,7 +91,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
           <div className="p-6">
             <div className="text-center mb-6">
               <p className="text-zinc-400 text-sm mb-2">
-                Enter the 4-digit PIN provided by the customer to confirm delivery.
+                Ask the customer for their 4-digit order PIN, or scan their order QR. Never ask for their account password.
               </p>
             </div>
 
@@ -122,6 +123,8 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
                 <input
                   ref={inputRef}
                   type="text"
+                  aria-label="Customer order PIN"
+                  autoComplete="off"
                   inputMode="numeric"
                   pattern="[0-9]*"
                   maxLength={4}
@@ -191,6 +194,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
                 <button
                   type="button"
                   disabled={pin.length !== 4 || isSubmitting || retryLocked}
+                  aria-label={isSubmitting?'Confirming delivery':retryLocked?'Check the code':'Confirm delivery'}
                   onClick={() => void submitProof(pin)}
                   className="mt-5 w-full min-h-12 rounded-xl bg-[#f59e0b] px-4 py-3 text-sm font-black uppercase tracking-wider text-black transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
                 >

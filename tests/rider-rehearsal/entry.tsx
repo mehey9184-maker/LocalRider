@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import { App } from '../../src/App';
 import {claimDeliveryMission,completeDelivery,markOrderPickedUp,markOrderDelivering} from '../../src/services/riderDeliveryBackend';
 import {getRiderProfile,requestRiderConnection,setRiderAvailability} from '../../src/services/riderAccessBackend';
-import {prepareDemo,approveDemo,approveShop,fixtureFetch,status,failOnce,setWrites} from './fixture-server';
+import {prepareDemo,approveDemo,approveShop,fixtureFetch,status,failOnce,setWrites,raceNextClaim,restoreDemoOffer} from './fixture-server';
 import '../../src/index.css';
 window.fetch=fixtureFetch;
 window.open=()=>null;
@@ -30,6 +30,7 @@ function Rehearsal(){
  <button className={button} disabled={busy} onClick={()=>{approveShop();setResult('Demo shop approved');window.dispatchEvent(new Event('focus'));}}>Approve demo shop</button>
  <button className={button} disabled={busy} onClick={()=>void run(()=>setRiderAvailability(true))}>Go online</button>
  <label className="flex items-center gap-1 text-xs text-zinc-300">Demo GPS <select aria-label="Simulated GPS" defaultValue="shop" className={button} onChange={e=>{const point=e.target.value as DemoGps;setDemoGps(point);setResult('Demo GPS: '+point);}}><option value="far">Far away</option><option value="shop">Near shop</option><option value="customer">Near customer</option><option value="weak">Weak GPS</option></select></label>
+ <label className="flex items-center gap-1 text-xs text-zinc-300">Claim demo <select aria-label="Claim rehearsal" defaultValue="normal" className={button} onChange={e=>{if(e.target.value==='race'){raceNextClaim();setResult('Next demo claim will be taken elsewhere');}else if(e.target.value==='reset'){restoreDemoOffer();setResult('Demo offer restored');window.dispatchEvent(new Event('focus'));}}}><option value="normal">Normal claim</option><option value="race">Another rider wins</option><option value="reset">Restore demo offer</option></select></label>
  <button className={button} disabled={busy} onClick={()=>void run(()=>claimDeliveryMission({order_id:'demo-order-01'}))}>Claim</button>
  <button className={button} disabled={busy} onClick={()=>void run(()=>markOrderPickedUp({order_id:'demo-order-01'}))}>Confirm pickup</button>
  <button className={button} disabled={busy} onClick={()=>void run(()=>markOrderDelivering({order_id:'demo-order-01'}))}>Start delivery</button>

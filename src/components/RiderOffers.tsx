@@ -1,20 +1,27 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Clock, MapPin, RefreshCw, Store, ChevronDown, ChevronUp, ChevronRight, Bike, ShoppingBag, CreditCard} from 'lucide-react';
+import {Clock, MapPin, RefreshCw, Store, ChevronDown, ChevronUp, ChevronRight, Bike, ShoppingBag, CreditCard, Loader2, CheckCircle2, AlertCircle} from 'lucide-react';
 import type { DeliveryOrder, ShopConnection, AppView } from '../types';
 import {feeLabel,merchantNameForOrder,readRiderRouteQuote,riderOrderReference} from '../utils/riderOperations';
 import {motion,AnimatePresence,useReducedMotion} from 'motion/react';
+import {riderClaimFailure,type RiderClaimOutcome} from '../utils/riderClaim';
 import {StatusBadge} from './StatusBadge';
 import {OrderCardSkeleton} from './ShimmerSkeleton';
 
 type Props={
  orders:DeliveryOrder[];connections:ShopConnection[];isOnline:boolean;
  offerReadState:'idle'|'loading'|'ready'|'unavailable';activeCount:number;now:number;
- onAccept:(id:string)=>Promise<boolean>;onRefresh:()=>Promise<void>;setView:(v:AppView)=>void;
+ onAccept:(id:string)=>Promise<RiderClaimOutcome>;onRefresh:()=>Promise<void>;setView:(v:AppView)=>void;
 }
 export function RiderOffers({orders,connections,isOnline,offerReadState,activeCount,now,onAccept,onRefresh,setView}:Props){
  const [collapsed,setCollapsed]=useState<string[]>([]);
  const [selected,setSelected]=useState<string|null>(null);
- const [busy,setBusy]=useState(false);
+ const [phase,setPhase]=useState<'review'|'checking'|'claimed'|'taken'|'refresh-required'>('review');
+ const [answer,setAnswer]=useState('');
+ const [summary,setSummary]=useState('');
+ const claimLock=useRef(false);
+ const mounted=useRef(true);
+ const busy=phase==='checking'||phase==='claimed';
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  const [refreshing,setRefreshing]=useState(false);
  const dialog=useRef<HTMLDialogElement>(null);
  const candidates=useMemo(()=>orders.filter(o=>o.delivery_status==='finding_rider'&&o.order_type==='delivery'&&!o.rider_id),[orders]);
@@ -26,11 +33,20 @@ export function RiderOffers({orders,connections,isOnline,offerReadState,activeCo
   if(!node.open)node.showModal();
   return()=>{if(node.open)node.close();};
  },[selected]);
+ const closeReview=()=>{if(busy||claimLock.current)return;setSelected(null);setPhase('review');setAnswer('');setSummary('');claimLock.current=false;};
+ const choose=(order:DeliveryOrder)=>{setSummary(merchantNameForOrder(order,connections)+' · '+feeLabel(order.delivery_fee)+' delivery fee');setPhase('review');setSelected(order.id);};
  const claim=async()=>{
-  if(!confirmed||busy||!isOnline||limit)return;
-  setBusy(true);
-  try { if(await onAccept(confirmed.id))setSelected(null); }
-  finally {setBusy(false);}
+  if(!confirmed||claimLock.current||phase!=='review'||!isOnline||limit)return;
+  claimLock.current=true;setPhase('checking');
+  const minimumPause=new Promise<void>(resolve=>setTimeout(resolve,2000));
+  let outcome:RiderClaimOutcome;
+  try{outcome=await onAccept(confirmed.id);}catch{outcome=riderClaimFailure(undefined);}
+  if(!mounted.current)return;
+  if(outcome.kind==='claimed'){
+   setPhase('claimed');
+   await Promise.all([minimumPause,new Promise<void>(resolve=>setTimeout(resolve,600))]);
+   if(mounted.current){setSelected(null);setView('move');}
+  }else{setAnswer(outcome.message);setPhase(outcome.kind);claimLock.current=false;}
  };
  return <section className="max-w-2xl mx-auto pb-4 space-y-3" aria-label="Available delivery offers">
   <div className="flex items-center justify-between gap-3">
@@ -74,12 +90,16 @@ export function RiderOffers({orders,connections,isOnline,offerReadState,activeCo
      </div>
     </motion.div>}</AnimatePresence>
     <div className="flex gap-2"><button type="button" aria-expanded={!compact} aria-controls={detailId} onClick={()=>setCollapsed(prev=>compact?prev.filter(id=>id!==order.id):[...prev,order.id])} className="min-h-11 px-3 rounded-xl border border-rider-control-border bg-rider-raised text-sm text-rider-content font-semibold flex items-center gap-1.5">{compact?<ChevronDown size={16}/>:<ChevronUp size={16}/>} {compact?'Show details':'Hide details'}</button>
-     <button id={`accept-dispatch-btn-${order.id}`} type="button" disabled={!isOnline||limit||busy} onClick={()=>setSelected(order.id)} className="min-h-11 flex-1 rounded-xl px-3 text-sm bg-rider-action text-rider-action-ink font-bold disabled:opacity-50">Review offer</button></div>
+     <button id={`accept-dispatch-btn-${order.id}`} type="button" disabled={!isOnline||limit||busy} onClick={()=>choose(order)} className="min-h-11 flex-1 rounded-xl px-3 text-sm bg-rider-action text-rider-action-ink font-bold disabled:opacity-50">Review offer</button></div>
    </motion.article>})}
-  {selected&&<dialog ref={dialog} aria-labelledby="rider-offer-confirm" onCancel={e=>{if(busy)e.preventDefault();else setSelected(null);}} className="m-auto max-w-[min(92vw,390px)] rounded-3xl border border-rider-outline bg-rider-raised text-rider-content p-5 backdrop:bg-black/70">
-    <h2 id="rider-offer-confirm" className="text-lg font-bold">Accept this delivery?</h2>
-    {confirmed?<><p className="mt-2 text-sm text-rider-secondary">{merchantNameForOrder(confirmed,connections)} · {feeLabel(confirmed.delivery_fee)} delivery fee</p><p className="mt-2 text-xs text-rider-secondary">The server must confirm assignment. No order is accepted by opening this screen.</p></>:<p className="mt-2 text-sm text-rider-negative">This offer is no longer available. Refresh the list.</p>}
-    <div className="mt-5 grid grid-cols-2 gap-2"><button autoFocus type="button" disabled={busy} onClick={()=>setSelected(null)} className="min-h-11 rounded-xl bg-rider-surface border border-rider-outline font-semibold">Cancel</button><button type="button" disabled={!confirmed||busy||!isOnline||limit} onClick={()=>void claim()} className="min-h-11 rounded-xl bg-rider-action text-rider-action-ink font-semibold disabled:opacity-50">{busy?'Confirming…':'Accept Order'}</button></div>
+  {selected&&<dialog ref={dialog} aria-labelledby="rider-offer-confirm" onCancel={e=>{e.preventDefault();closeReview();}} className="m-auto w-[min(92vw,390px)] rounded-3xl border border-rider-outline bg-rider-raised text-rider-content p-5 backdrop:bg-black/70">
+    <h2 id="rider-offer-confirm" className="text-lg font-bold">{phase==='claimed'?'Order claimed':phase==='taken'?'Order no longer available':'Accept this delivery?'}</h2>
+    <p className="mt-2 text-sm text-rider-secondary">{phase==='review'&&confirmed?merchantNameForOrder(confirmed,connections)+' · '+feeLabel(confirmed.delivery_fee)+' delivery fee':summary}</p>
+    <div role="status" aria-live="polite" className="mt-3 min-h-12 flex items-center gap-2 text-sm">
+     {phase==='checking'?<span>Making sure this order is still available.</span>:phase==='claimed'?<span className="font-semibold text-rider-positive">Assignment confirmed by LocalEats. Opening your delivery…</span>:phase==='taken'||phase==='refresh-required'?<><AlertCircle size={20} className="text-rider-warning shrink-0"/><span>{answer}</span></>:confirmed?<p className="text-xs text-rider-secondary">Only the server can confirm your assignment.</p>:<p className="text-xs text-rider-warning">This offer has changed. Refresh before accepting.</p>}
+    </div>
+    {phase==='taken'||phase==='refresh-required'||(phase==='review'&&!confirmed)?<div className="mt-4 grid grid-cols-2 gap-2"><button type="button" onClick={closeReview} className="min-h-11 rounded-xl bg-rider-surface border border-rider-outline font-semibold">Close</button><button type="button" onClick={async()=>{closeReview();await onRefresh();}} className="min-h-11 rounded-xl bg-rider-action text-rider-action-ink font-semibold">Refresh orders</button></div>:
+     <div className="mt-4 grid grid-cols-2 gap-2"><button autoFocus type="button" disabled={busy} onClick={closeReview} className="min-h-11 rounded-xl bg-rider-surface border border-rider-outline font-semibold disabled:opacity-50">Cancel</button><button type="button" disabled={!confirmed||busy||!isOnline||limit} aria-busy={phase==='checking'} aria-label={phase==='checking'?'Checking availability':phase==='claimed'?'Order claimed':'Accept Order'} onClick={claim} className={'min-h-11 rounded-xl font-semibold flex items-center justify-center gap-1.5 px-2 disabled:opacity-80 '+(phase==='claimed'?'bg-rider-positive text-black':'bg-rider-action text-rider-action-ink')}>{phase==='checking'?<> <Loader2 size={17} className={reduced?'':'animate-spin'}/>Checking…</>:phase==='claimed'?<><CheckCircle2 size={18}/>Claimed</>:'Accept Order'}</button></div>}
   </dialog>}
  </section>;
 }

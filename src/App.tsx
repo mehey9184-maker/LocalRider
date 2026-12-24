@@ -97,6 +97,7 @@ import { DeliveryPinModal } from './components/DeliveryPinModal';
 
 import { RiderOffers } from './components/RiderOffers';
 import { RiderHistory } from './components/RiderHistory';
+import {riderClaimFailure,type RiderClaimOutcome} from './utils/riderClaim';
 import {arrivalProximity,protectedActionCooldownMs} from './utils/riderArrival';
 import { DeliveryProgressSteps } from './components/DeliveryProgressSteps';
 import { RiderDeliveryDetails } from './components/RiderDeliveryDetails';
@@ -463,7 +464,6 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
   };
   const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [arrivedAtCustomer, setArrivedAtCustomer] = useState<Record<string, boolean>>({});
   const [arrivedAtMerchant, setArrivedAtMerchant] = useState<Record<string, boolean>>({});
 
   const [pinModalOpen, setPinModalOpen] = useState(false);
@@ -476,7 +476,6 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
     audioSynth.playOrderDelivered();
     setTimeout(() => {
       setShowSuccessOverlay(false);
-      setArrivedAtCustomer(prev => ({ ...prev, [orderId]: false }));
       setArrivedAtMerchant(prev => ({ ...prev, [orderId]: false }));
     }, 3000);
     return true;
@@ -487,12 +486,11 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
   const currentOrder = displayOrders[activeIndex] || displayOrders[0];
   const isPickedUp = currentOrder?.delivery_status === 'picked_up' || currentOrder?.delivery_status === 'delivering';
   const needsShopArrival=Boolean(currentOrder?.delivery_status==='rider_assigned'&&!arrivedAtMerchant[currentOrder.id]);
-  const needsCustomerArrival=Boolean(currentOrder?.delivery_status==='delivering'&&!arrivedAtCustomer[currentOrder.id]);
-  const needsArrival=needsShopArrival||needsCustomerArrival;
-  const target=needsShopArrival?{latitude:currentOrder?.shop_lat,longitude:currentOrder?.shop_lng}:needsCustomerArrival?{latitude:currentOrder?.lat,longitude:currentOrder?.lng}:null;
+  const needsArrival=needsShopArrival;
+  const target=needsShopArrival?{latitude:currentOrder?.shop_lat,longitude:currentOrder?.shop_lng}:null;
   const arrival=arrivalProximity(riderFix,target,gpsNow);
-  const arrivalLabel=needsShopArrival?'Arrived at shop':'Arrived at customer';
-  const arrivalDestination=needsShopArrival?'shop':'customer';
+  const arrivalLabel='Arrived at shop';
+  const arrivalDestination='shop';
   const currentFeedback=actionFeedback?.orderId===currentOrder?.id?actionFeedback:null;
   const activeActionLabel=currentFeedback?.label??(needsArrival?arrivalLabel:!isPickedUp?'Confirm pickup':currentOrder?.delivery_status==='picked_up'?'Start delivery':'Confirm delivery');
 
@@ -633,6 +631,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
           <DeliveryProgressSteps status={currentOrder.delivery_status} stale={readState!=='ready'}/>
           <button type="button" onClick={()=>setChatOpen(true)} aria-label="Order chat" className="min-h-11 rounded-2xl bg-rider-raised border border-rider-outline px-3 flex items-center gap-2 text-sm font-semibold"><MessageSquare size={20} className="text-rider-action" aria-hidden="true"/> <span className="flex-1 text-left">Chat</span><span className="text-xs text-rider-secondary">3 participants</span><ChevronRight size={17} aria-hidden="true"/></button>
           <RiderDeliveryDetails key={currentOrder.id} order={currentOrder} pickedUp={isPickedUp}/>
+          {currentOrder.delivery_status==='delivering'&&<p className="text-xs text-rider-secondary">Customer PIN or QR confirms handover. GPS is for navigation only.</p>}
           {isPickedUp&&onShowTracking&&<button type="button" className="min-h-11 text-sm text-rider-secondary underline" onClick={()=>onShowTracking(currentOrder.id)}>View tracking details</button>}
           <div className="sticky bottom-0 bg-rider-surface pt-2 space-y-2">
             {needsArrival&&!currentFeedback&&<div className="rounded-xl bg-rider-raised border border-rider-outline p-3">
@@ -657,8 +656,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
                 if(needsArrival){
                   if(arrivalProximity(riderFix,target,Date.now()).kind!=='near')return;
                   await protectedAction(orderId,'Checking location…','Arrival noted',()=>{
-                    if(needsShopArrival)setArrivedAtMerchant(prev=>({...prev,[orderId]:true}));
-                    else setArrivedAtCustomer(prev=>({...prev,[orderId]:true}));
+                    setArrivedAtMerchant(prev=>({...prev,[orderId]:true}));
                     audioSynth.playArrivedDestination();
                     toast.info('Arrival noted on this device. Confirm handover separately.');
                     return true;
@@ -672,7 +670,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
                   });
                 }else if(currentOrder.delivery_status==='picked_up'){
                   await protectedAction(orderId,'Starting delivery…','Delivery started',()=>onUpdateStatus(orderId,'delivering'));
-                }else if(arrivedAtCustomer[orderId]){
+                }else if(currentOrder.delivery_status==='delivering'){
                   setPinModalOrderId(orderId);setPinModalOpen(true);
                 }
               }}>
@@ -2535,7 +2533,6 @@ export function App() {
     prevActiveOrdersRef.current = activeOrders;
   }, [activeOrders]);
 
-  const isMockedRef = useRef(false);
   const lastLocalPosition = useRef<LocalRiderPosition | null>(null);
   const explicitPositionPending=useRef(false);
   const checkArrivalPosition=useCallback(async():Promise<boolean>=>{
@@ -2548,7 +2545,6 @@ export function App() {
           if(!currentSession(uid,generation)||document.hidden||profileRef.current?.verification_status!=='approved'){resolve(false);return;}
           const native=position as GeolocationPosition&{mocked?:boolean;is_mocked?:boolean};
           const fix:LocalRiderPosition={latitude:position.coords.latitude,longitude:position.coords.longitude,accuracy:position.coords.accuracy,timestamp:position.timestamp,mocked:Boolean(native.mocked||native.is_mocked),heading:position.coords.heading,speed:position.coords.speed};
-          isMockedRef.current=fix.mocked;
           if(!acceptLocalPosition(fix,null,Date.now(),false)){
             lastLocalPosition.current=null;setLocalGps(null);resolve(false);return;
           }
@@ -2605,7 +2601,6 @@ export function App() {
         const native = position as GeolocationPosition & { mocked?: boolean; is_mocked?: boolean };
         const point: LocalRiderPosition = {latitude: position.coords.latitude, longitude: position.coords.longitude,
           accuracy: position.coords.accuracy, timestamp: position.timestamp, mocked: Boolean(native.mocked || native.is_mocked),heading:position.coords.heading,speed:position.coords.speed};
-        isMockedRef.current = point.mocked;
         if (point.mocked) { clear(); denied = true; toast.error('Real location is required. Turn off mock location and reopen this screen.'); return; }
         if (!acceptLocalPosition(point, lastLocalPosition.current, Date.now(), isEcoMode)) return;
         lastLocalPosition.current = point;
@@ -2654,7 +2649,6 @@ export function App() {
           availabilityPending.current = null;
           setAvailabilityUpdating(false);
           setAvailabilityConfirmed(false);
-          isMockedRef.current = false;
           setSelectedTrackingOrderId(null);
           setVerificationRefreshing(false);
           setProfile(null);
@@ -2681,7 +2675,6 @@ export function App() {
         availabilityPending.current = null;
         setAvailabilityUpdating(false);
         setAvailabilityConfirmed(false);
-        isMockedRef.current = false;
         setSelectedTrackingOrderId(null);
         setUser(null);
         setProfile(null);
@@ -2785,10 +2778,7 @@ export function App() {
       toast.error('Connect to the internet before changing a delivery. No change was saved.');
       return false;
     }
-    if (status === 'delivered' && isMockedRef.current) {
-      toast.error('Real location required. Cannot confirm arrival with mocked GPS.', { duration: 5000 });
-      return false;
-    }
+
 
     mutationPending.current=true;deliveryEpoch.current++;
     try {
@@ -2813,7 +2803,7 @@ export function App() {
     if (!currentSession(user.id, mutationGeneration)) { toast.dismiss(toastId); return false; }
     const confirmedOrder = result.data?.order ? riderOrderForView(result.data.order) as unknown as DeliveryOrder : undefined;
     if (!result.success || !confirmedOrder?.id) {
-      setActiveReadState('unavailable');
+      if(!(status==='delivered'&&result.error?.code==='INVALID_DELIVERY_CONFIRMATION'))setActiveReadState('unavailable');
       if(mustClearRiderReads(result.error?.code)){setActiveOrders([]);setHistory([]);setHistoryReadState('unavailable');}
       toast.error(result.error?.message || 'The server did not confirm this delivery change.', { id: toastId });
       return false;
@@ -2911,42 +2901,34 @@ export function App() {
     setShowOnboarding(false);
   };
 
-  const handleOrderAccept = async (orderId: string):Promise<boolean> => {
-    if(claimPending.current || mutationPending.current || offerReadState!=='ready' || !visibleAvailableOrders.some(o=>o.id===orderId))return false;
-    if (!profile || !user || !availabilityConfirmed || !profile.is_online || profile.verification_status !== 'approved' || availabilityPending.current) { toast.error('Confirm your availability before accepting an order.'); return false; }
-
-    if (activeOrders.length >= 2) {
-      toast.error("Active load limit reached. Complete an active delivery first.");
-      return false;
-    }
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      toast.error("You must be online to claim a delivery.");
-      return false;
-    }
-
+  const handleOrderAccept=async(orderId:string):Promise<RiderClaimOutcome>=>{
+    const rejected=(message:string):RiderClaimOutcome=>({kind:'refresh-required',message});
+    if(claimPending.current||mutationPending.current||offerReadState!=='ready'||!visibleAvailableOrders.some(o=>o.id===orderId))return riderClaimFailure(undefined);
+    if(!profile||!user||!availabilityConfirmed||!profile.is_online||profile.verification_status!=='approved'||availabilityPending.current)return rejected('Confirm your availability before accepting an order.');
+    if(activeOrders.length>=2)return rejected('Complete an active delivery before accepting another.');
+    if(!navigator.onLine)return rejected('Go online before accepting an order.');
     claimPending.current=true;deliveryEpoch.current++;
-    try {
-    const generation = readGate.current.generation();
-    const result = await claimDeliveryMission({ order_id: orderId });
-    if (!currentSession(user.id, generation)) return false;
-    if (!result.success || !result.data?.order) {
-      setOfferReadState('unavailable');
-      toast.error(result.error?.message || "This delivery could not be claimed.");
-      return false;
-    }
-
-    const confirmedOrder = riderOrderForView(result.data.order) as unknown as DeliveryOrder;
-    setAvailableOrders((current) => current.filter((order) => order.id !== orderId));
-    setActiveOrders((current) => [
-      ...current.filter((order) => order.id !== orderId),
-      confirmedOrder,
-    ]);
-    if ("vibrate" in navigator) navigator.vibrate([100, 50, 100]);
-    toast.success("Delivery claimed", { duration: 1800, id: "rider-claim-confirmed" });
-    setActiveReadState('ready');
-    setView("move");
-    return true;
-    } finally { deliveryEpoch.current++;claimPending.current=false; }
+    const generation=readGate.current.generation();
+    try{
+      const result=await claimDeliveryMission({order_id:orderId});
+      if(!currentSession(user.id,generation))return riderClaimFailure('SESSION_CHANGED');
+      if(!result.success||!result.data?.order){
+        setOfferReadState('unavailable');
+        const failure=riderClaimFailure(result.error?.code);
+        if(failure.kind==='taken')setAvailableOrders(current=>current.filter(order=>order.id!==orderId));
+        return failure;
+      }
+      const confirmedOrder=riderOrderForView(result.data.order) as unknown as DeliveryOrder;
+      // Adapter validates the exact ID and rider-assigned transition. The server, not this modal, owns assignment.
+      setAvailableOrders(current=>current.filter(order=>order.id!==orderId));
+      setActiveOrders(current=>[...current.filter(order=>order.id!==orderId),confirmedOrder]);
+      setActiveReadState('ready');
+      if('vibrate' in navigator)navigator.vibrate([100,50,100]);
+      return {kind:'claimed'};
+    }catch{
+      if(currentSession(user.id,generation))setOfferReadState('unavailable');
+      return riderClaimFailure(undefined);
+    }finally{deliveryEpoch.current++;claimPending.current=false;}
   };
 
   const handlePair = async (code: string) => {
@@ -3274,7 +3256,7 @@ export function App() {
             )}
             {view === 'feed' && (
               <div className="space-y-6">
-                <RiderOffers orders={consoleState==='online' && offerReadState==='ready' ? visibleAvailableOrders : []} connections={connections} now={now} setView={setView} onAccept={handleOrderAccept} isOnline={consoleState==='online'} offerReadState={offerReadState} onRefresh={fetchConnectionsAndOrders} activeCount={activeOrders.length}/>
+                <RiderOffers orders={consoleState==='online' && offerReadState==='ready' ? visibleAvailableOrders : []} connections={connections} now={now} setView={setView} onAccept={handleOrderAccept} isOnline={consoleState==='online'} offerReadState={offerReadState} onRefresh={async()=>{await Promise.all([fetchConnectionsAndOrders(),fetchActiveOrdersAndHistory(false)]);}} activeCount={activeOrders.length}/>
               </div>
             )}
             {view === 'move' && (

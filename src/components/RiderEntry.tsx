@@ -7,6 +7,8 @@ import { getFirebaseApp } from '../lib/firebase';
 import type { UserVehicle } from '../types';
 import { saveRiderProfile, type RiderAccessProfile } from '../services/riderAccessBackend';
 import courierPhoto from '../assets/rider-home-courier.webp';
+import {RiderLegalLink} from './GlobalLegalModal';
+import {riderRegistrationOpen,riderLegalRehearsal} from '../services/riderLegalRelease';
 import { validateRiderEmail, validateRiderPassword, validateRiderName, validateRiderPhone, normalizeRiderPhone } from '../utils/riderEntryValidation';
 
 type EntryPage = 'welcome' | 'login' | 'signup';
@@ -72,12 +74,14 @@ export const AuthView = () => {
   const isSignUp=page==='signup';
   const navigate=(next:EntryPage)=>{
     if (pending.current) return;
+    if(next==='signup'&&!riderRegistrationOpen){setError('Rider registration is not open yet. Read the pre-launch terms.');return;}
     setPage(next);setPassword('');setShowPassword(false);setError('');setFieldErrors({email:'',password:''});
     requestAnimationFrame(()=>heading.current?.focus());
   };
   const handleAuth=async(event:React.FormEvent<HTMLFormElement>)=>{
     event.preventDefault();
     if (pending.current) return;
+    if(isSignUp&&!riderRegistrationOpen){setError('Rider registration is not open yet.');return;}
     const nextErrors={email:validateRiderEmail(email,emailInput.current?.validity.typeMismatch),password:validateRiderPassword(password,isSignUp)};
     setFieldErrors(nextErrors);setError('');
     if(nextErrors.email || nextErrors.password){
@@ -99,6 +103,7 @@ export const AuthView = () => {
   };
   const google=async()=>{
     if (pending.current) return;
+    if(!riderRegistrationOpen){setError('Google account registration is not open yet.');return;}
     if(!navigator.onLine){setError('You are offline. Reconnect and try again.');return;}
     pending.current = true;setLoading('google');setError('');
     try{
@@ -120,8 +125,10 @@ export const AuthView = () => {
       <p className="flex items-start gap-2 text-xs font-medium leading-relaxed text-rider-muted"><ShieldCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-rider-action"/>Rider approval and service availability are required.</p>
     </div>
     <div className="space-y-2.5">
-      <button type="button" onClick={()=>navigate('signup')} className={primary}>Create account <ArrowRight aria-hidden="true" className="w-4 h-4"/></button>
+      <button type="button" disabled={!riderRegistrationOpen} onClick={()=>navigate('signup')} className={primary}>Create account <ArrowRight aria-hidden="true" className="w-4 h-4"/></button>
       <button type="button" onClick={()=>navigate('login')} className={secondary}>Sign in</button>
+      <p className="text-xs text-rider-secondary text-center">{riderLegalRehearsal?'Isolated demo: use fictional details.':'New rider registration is not open yet.'}</p>
+      <RiderLegalLink/>
     </div>
   </EntryShell>;
 
@@ -138,6 +145,8 @@ export const AuthView = () => {
         <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold tracking-tight">{isSignUp?'Create your account':'Welcome back'}</h1>
         <p className="text-sm text-rider-secondary">{isSignUp?'Create your sign-in first. Add your rider details next.':'Sign in to your rider account.'}</p>
       </div>
+      <RiderLegalLink/>
+      {isSignUp&&riderLegalRehearsal&&<p className="text-xs text-rider-secondary pb-2">Demo registration only. Review the draft rider terms and privacy notice.</p>}
       <form noValidate onSubmit={handleAuth} aria-busy={loading==='email'} className="space-y-4">
         <div>
           <label htmlFor="rider-email" className="text-sm font-semibold">Email address</label>
@@ -171,10 +180,10 @@ export const AuthView = () => {
         </button>
       </form>
       <div className="flex items-center gap-3 my-5"><span className="h-px flex-1 bg-rider-outline"/><span className="text-xs text-rider-muted">or</span><span className="h-px flex-1 bg-rider-outline"/></div>
-      <button type="button" disabled={loading!==null} onClick={()=>void google()} className={secondary}>
+      <button type="button" disabled={loading!==null||!riderRegistrationOpen} onClick={()=>void google()} className={secondary}>
         {loading==='google'?<Loader2 aria-hidden="true" className="w-4 h-4 animate-spin"/>:<Globe aria-hidden="true" className="w-5 h-5 text-rider-action"/>} {loading==='google'?'Connecting…':'Continue with Google'}
       </button>
-      <button type="button" disabled={loading!==null} onClick={()=>navigate(isSignUp?'login':'signup')} className="min-h-11 w-full mt-2 rounded-xl text-sm font-semibold text-rider-action hover:underline disabled:opacity-60">
+      <button type="button" disabled={loading!==null||(!isSignUp&&!riderRegistrationOpen)} onClick={()=>navigate(isSignUp?'login':'signup')} className="min-h-11 w-full mt-2 rounded-xl text-sm font-semibold text-rider-action hover:underline disabled:opacity-60">
         {isSignUp?'Already have an account? Sign in':'New to LocalRider? Create account'}
       </button>
     </section>
@@ -194,6 +203,7 @@ export const ProfileCompletionView = ({user,onSaved}:{user:User;onSaved:(profile
   const submit = async (event:React.FormEvent<HTMLFormElement>)=>{
     event.preventDefault();
     if (pending.current) return;
+    if(!riderRegistrationOpen){setError('Rider registration is not open yet.');return;}
     const nextErrors={fullName:validateRiderName(fullName),phone:validateRiderPhone(phone)};
     setFieldErrors(nextErrors);setError('');
     const normalizedPhone=normalizeRiderPhone(phone);
@@ -216,6 +226,7 @@ export const ProfileCompletionView = ({user,onSaved}:{user:User;onSaved:(profile
     catch{setError('Could not sign out. Try again.');}
     finally{pending.current=false;setSaving(false);}
   };
+  if(!riderRegistrationOpen)return <EntryShell><header><Wordmark/></header><section className="space-y-3 rounded-2xl border border-rider-outline bg-rider-surface p-5"><h1 className="text-xl font-bold">Rider registration is not open yet</h1><p className="text-sm text-rider-secondary">The legal and operating requirements are being prepared before live rider onboarding begins. No rider profile will be saved here.</p><RiderLegalLink/><Feedback message={error}/><button type="button" disabled={saving} onClick={()=>void leave()} className={secondary}>Sign out</button></section></EntryShell>;
   return <EntryShell>
     <header className="flex items-center"><Wordmark/></header>
     <section className="rounded-[20px] border border-rider-outline bg-rider-surface p-4 sm:p-6">
@@ -227,6 +238,7 @@ export const ProfileCompletionView = ({user,onSaved}:{user:User;onSaved:(profile
         <h1 className="text-2xl font-bold tracking-tight">Your rider details</h1>
         <p className="text-sm text-rider-secondary">Finish your profile so LocalEats can review your account.</p>
       </div>
+      <RiderLegalLink/>
       <form noValidate onSubmit={submit} aria-busy={saving} className="space-y-4">
         <div>
           <label className="text-sm font-semibold" htmlFor="rider-full-name">Full name</label>

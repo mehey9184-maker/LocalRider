@@ -3,6 +3,7 @@ import {motion,useReducedMotion} from 'motion/react';
 import {Bike,Check,Clock3,ShieldCheck,ShoppingBag,MapPin,RefreshCw,LogOut,ShieldAlert} from 'lucide-react';
 import type {RiderVerificationStatus} from '../types';
 import courierPhoto from '../assets/rider-home-courier.webp';
+import {RiderLegalLink} from './GlobalLegalModal';
 
 const CHECK_COOLDOWN_MS=60_000;
 export function RiderApprovalWaiting({status,online,confirmed,checking,onCheck,onSignOut,reason}:{status:RiderVerificationStatus;reason?:string;online:boolean;confirmed:boolean;checking:boolean;onCheck:()=>Promise<void>;onSignOut:()=>void}){
@@ -40,6 +41,7 @@ export function RiderApprovalWaiting({status,online,confirmed,checking,onCheck,o
    {!online?<p role="status" className="text-sm text-rider-warning">You're offline. Reconnect before checking.</p>:!confirmed&&!checking?<p role="status" className="text-sm text-rider-warning">Status could not be verified. Try again later.</p>:null}
    <button type="button" disabled={!online||checking||remaining>0} onClick={()=>void check()} className="min-h-12 w-full rounded-2xl bg-rider-action text-rider-action-ink font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"><RefreshCw size={18} aria-hidden="true" className={checking?'motion-safe:animate-spin':''}/>{checking?'Checking status…':remaining>0?'Check again in '+remaining+'s':pending?'Check approval status':'Check account status'}</button>
    <p className="text-xs text-center text-rider-secondary leading-relaxed">No need to keep the app open. Return later to check your status.</p>
+   <RiderLegalLink/>
   </motion.div>
  </main>;
 }

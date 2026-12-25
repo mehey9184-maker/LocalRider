@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
+const Chromium=process.env.CHROMIUM_MODULE?(await import(process.env.CHROMIUM_MODULE)).default:null;
+const origin=process.env.RIDER_PREVIEW_ORIGIN||'http://127.0.0.1:8765';
+const browser=await chromium.launch({...(Chromium?{executablePath:await Chromium.executablePath(),args:Chromium.args}:{}),headless:true});
+const page=await browser.newPage({viewport:{width:390,height:900},serviceWorkers:'block'});
+const external=[];await page.route('**/*',r=>{if(r.request().url().startsWith(origin+'/'))return r.continue();external.push(r.request().url());return r.abort();});
+await page.goto(origin+'/tests/rider-rehearsal.html');
+await page.getByRole('heading',{name:'Welcome to LocalRider'}).waitFor();
+assert.equal(await page.getByRole('button',{name:'Create account',exact:true}).isDisabled(),true);
+assert.match(await page.locator('main').innerText(),/New rider registration is not open yet/);
+await page.getByRole('button',{name:'Sign in',exact:true}).click();
+assert.equal(await page.getByRole('button',{name:'Continue with Google',exact:true}).isDisabled(),true);
+assert.equal(await page.getByRole('button',{name:'Sign in',exact:true}).isEnabled(),true);
+await page.getByRole('button',{name:'About · Terms & privacy'}).click();
+assert.match(await page.getByRole('dialog',{name:'About, terms & privacy'}).innerText(),/New rider registrations are not open/);
+assert.deepEqual(external,[]);await browser.close();
+console.log('PASS closed legal release: new registration and Google account creation disabled; existing email login and terms available.');

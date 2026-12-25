@@ -67,9 +67,7 @@ import {
   Battery,
   Sun,
   MessageSquare,
-  BellRing,
   Volume2,
-  Camera,
   Loader2
 } from 'lucide-react';
 

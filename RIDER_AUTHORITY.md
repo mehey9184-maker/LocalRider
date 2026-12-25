@@ -32,3 +32,8 @@ These have not been migrated by LR2-C and must not be described as API-authorita
 - A dormant profile-photo storage helper still contains legacy `rider_profiles` synchronization, but LR2-C parks profile-photo persistence and the active Rider App does not call that path.
 
 The legacy visual dispatch simulator is restricted to Vite development builds. It is not rendered or executed in production and does not call the Rider authority or delivery mutation APIs.
+
+## 2026-12-24 — dormant preparation candidate
+The current candidate removes the active legacy location queue, direct rider notification/order Realtime listeners, legacy chat transport, automatic unscoped push-token registration, raw proof-photo upload and fake support/earnings/QR controls. Map location is **local device navigation only**, and is paused when hidden, offline as rider, or unapproved. Remote tracking, chat, background push, photo proof, refunds/payment/reward workflows remain unavailable until separate authorized API and database contracts exist. Existing external navigation is rider-initiated; public automatic route endpoint requests and eager tile downloads are removed. Cache tiles only on demand or deliberate offline-map download. Direct-line indicators are not road routes.
+
+The code passes only isolated rehearsals, not live delivery acceptance. API default-off delivery write gate is unchanged in Merchant/API. Canonical migration history is in the Merchant/API repository. See `supabase/drafts/localrider/README.md`; historical Rider SQL scripts are comment-only pointers, not deployment instructions. No hosted database changes.

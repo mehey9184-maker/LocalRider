@@ -1,18 +1,6 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { 
-  ShieldCheck, 
-  Crosshair, 
-  Radar, 
-  Navigation, 
-  Mic, 
-  QrCode, 
-  Activity, 
-  X, 
-  ArrowRight, 
-  ChevronRight,
-  LifeBuoy
-} from 'lucide-react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { ShieldCheck, Crosshair, Radar, Navigation, Mic, QrCode, X, ArrowRight, ChevronRight, LifeBuoy } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 interface ProfileOnboardingProps {
@@ -25,59 +13,45 @@ interface StepItem {
   title: string;
   icon: React.ComponentType<{ className?: string }>;
   color: string;
-  bgGlow: string;
   desc: string;
 }
 
 const STEPS: StepItem[] = [
   {
-    title: 'RIDER_POOL_VERIFICATION',
+    title: 'Get verified',
     icon: ShieldCheck,
-    color: 'text-orange-500 border-orange-500/30',
-    bgGlow: 'bg-orange-500/10 shadow-[0_0_25px_rgba(249,115,22,0.15)]',
-    desc: 'LocalEats reviews new Rider accounts before they can go online. Shop pairing is optional. Rider Pool dispatch is being enabled; connected-shop deliveries remain available where supported.'
+    color: 'text-orange-400 border-orange-500/30 bg-orange-500/10',
+    desc: 'LocalEats reviews rider accounts before they can go online. Shop pairing is optional.'
   },
   {
-    title: 'DISPATCH_ACCEPTANCE',
+    title: 'Find deliveries',
     icon: Crosshair,
-    color: 'text-amber-500 border-amber-500/30',
-    bgGlow: 'bg-amber-500/10 shadow-[0_0_25px_rgba(245,158,11,0.15)]',
-    desc: 'Each order is a critical order. Acceptance binds your profile signature to the client contract. Track coordinates and timers tightly to preserve delivery yield multipliers.'
+    color: 'text-amber-400 border-amber-500/30 bg-amber-500/10',
+    desc: 'Go online to set your availability after approval. Delivery offers depend on the service being enabled. Review an offer before accepting it.'
   },
   {
-    title: 'OPTIMIZATION_ENGINE',
+    title: 'Plan your route',
     icon: Navigation,
-    color: 'text-cyan-400 border-cyan-500/30',
-    bgGlow: 'bg-cyan-500/10 shadow-[0_0_25px_rgba(34,211,238,0.15)]',
-    desc: 'Avoid backtracking with the pathfinder (OPT menu). Optimize multi-stop routes to sequence restaurant pickups and customer drops in the fastest, fuel-efficient layout.'
+    color: 'text-cyan-400 border-cyan-500/30 bg-cyan-500/10',
+    desc: 'Review the pickup and destination, then open navigation. Stop somewhere safe before using your phone.'
   },
   {
-    title: 'VOICE_PROTOCOLS',
+    title: 'Voice controls',
     icon: Mic,
-    color: 'text-pink-500 border-pink-500/30',
-    bgGlow: 'bg-pink-500/10 shadow-[0_0_25px_rgba(236,72,153,0.15)]',
-    desc: 'Deploy hands-free commands when driving. Trigger voice control to say "picked up" or "delivered" to adjust the order status without taking your hands off the vehicle bars.'
+    color: 'text-pink-400 border-pink-500/30 bg-pink-500/10',
+    desc: 'Microphone access is optional. Check the confirmed delivery status before continuing. Use your phone only when it is safe to do so.'
   },
   {
-    title: 'OPTIONAL_SHOP_PAIRING',
+    title: 'Connect a shop',
     icon: QrCode,
-    color: 'text-indigo-400 border-indigo-500/30',
-    bgGlow: 'bg-indigo-500/10 shadow-[0_0_25px_rgba(99,102,241,0.15)]',
-    desc: 'For private or preferred shop access, you may scan a merchant QR or enter its 6-character code. This is optional and does not replace LocalEats platform verification.'
+    color: 'text-indigo-400 border-indigo-500/30 bg-indigo-500/10',
+    desc: 'Enter the shop’s six-character invitation code or scan its QR code. A request does not mean you are approved.'
   },
   {
-    title: 'AUTONOMOUS_SIMULATOR',
-    icon: Activity,
-    color: 'text-purple-400 border-purple-500/30',
-    bgGlow: 'bg-purple-500/10 shadow-[0_0_25px_rgba(168,85,247,0.15)]',
-    desc: 'Running in a sandbox or nested preview? Integrated high-fidelity automated GPS simulation keeps coordinates updating so you can trial runs, route transitions, and geo-unlocks without leaving home.'
-  },
-  {
-    title: 'LOCATION_SYNC',
+    title: 'Location and connection',
     icon: ShieldCheck,
-    color: 'text-emerald-500 border-emerald-500/30',
-    bgGlow: 'bg-emerald-500/10 shadow-[0_0_25px_rgba(16,185,129,0.15)]',
-    desc: 'Maintain live GPS flow. If network access drops, local queues log coordinates offline instantly. The sync shield automatically flushes logged waypoints and state once signal re-establishes.'
+    color: 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10',
+    desc: 'Location is needed for supported delivery tracking. If a connection is lost, verify the latest confirmed order status when you reconnect.'
   }
 ];
 
@@ -85,221 +59,98 @@ export function ProfileOnboarding({ onComplete, mode: initialMode = 'onboarding'
   const [currentMode, setCurrentMode] = useState<'onboarding' | 'helphub'>(initialMode);
   const [step, setStep] = useState(0);
   const [openSection, setOpenSection] = useState<string | null>(null);
-
-  const next = () => {
-    if (step < STEPS.length - 1) {
-      setStep(step + 1);
-    } else {
-      if (initialMode === 'helphub') {
-        setCurrentMode('helphub');
-      } else {
-        onComplete();
-      }
-    }
-  };
-
-  const back = () => {
-    if (step > 0) {
-      setStep(step - 1);
-    }
-  };
-
+  const reduceMotion = useReducedMotion();
   const currentStep = STEPS[step];
-
+  const next = () => {
+    if (step < STEPS.length - 1) setStep(n => n + 1);
+    else if (initialMode === 'helphub') setCurrentMode('helphub');
+    else onComplete();
+  };
   const handleLaunchTour = () => {
-    if (onStartInteractiveTour) {
-      onStartInteractiveTour();
-    } else {
+    if (onStartInteractiveTour) onStartInteractiveTour();
+    else {
       setStep(0);
       setCurrentMode('onboarding');
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-zinc-950/95 backdrop-blur-md p-4 sm:p-6 overflow-y-auto">
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        className="max-w-md w-full bg-zinc-900 border border-zinc-800 rounded-[2.5rem] p-6 sm:p-8 relative overflow-hidden shadow-[0_10px_50px_rgba(0,0,0,0.8)]"
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 p-3 sm:p-4 pointer-events-auto">
+      <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label={currentMode === 'onboarding' ? 'Rider guide' : 'Rider help'}
+        initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: reduceMotion ? 0 : 0.32 }}
+        className="max-w-md w-full max-h-[calc(100dvh-24px)] overflow-y-auto bg-zinc-900 border border-zinc-800 rounded-[28px] p-4 sm:p-6 shadow-xl"
       >
-        {/* Neon HUD Background network and Accents */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff03_1px,transparent_1px),linear-gradient(to_bottom,#ffffff03_1px,transparent_1px)] bg-[size:14px_14px] pointer-events-none -z-10" />
-        <div className="absolute -top-12 -left-12 w-24 h-24 bg-[#f59e0b]/5 blur-3xl rounded-full pointer-events-none" />
-        <div className="absolute -bottom-12 -right-12 w-24 h-24 bg-[#f59e0b]/5 blur-3xl rounded-full pointer-events-none" />
-
-        <div className="flex items-center justify-between mb-6 pb-4 border-b border-zinc-800">
+        <div className="flex items-center justify-between gap-3 mb-5 pb-3 border-b border-zinc-800">
           <div className="flex items-center gap-2">
-            <LifeBuoy className="w-5 h-5 text-[#f59e0b] animate-spin" style={{ animationDuration: '6s' }} />
-            <span className="text-xs font-black uppercase tracking-[0.2em] text-[#f59e0b] font-mono">OPERATOR_INTEL</span>
+            <LifeBuoy aria-hidden="true" className="w-5 h-5 text-[#f59e0b] shrink-0" />
+            <h2 className="text-sm font-semibold text-[#f59e0b]">Rider guide</h2>
           </div>
-          <button 
-            onClick={onComplete}
-            className="w-8 h-8 rounded-full bg-zinc-800 hover:bg-zinc-700 hover:text-white text-zinc-400 flex items-center justify-center transition-colors border border-zinc-700/50"
-            title="Close help monitor"
-          >
-            <X size={16} />
+          <button type="button" onClick={onComplete} className="w-11 h-11 rounded-full bg-zinc-800 text-zinc-300 hover:text-white flex items-center justify-center" aria-label="Close guide">
+            <X size={20} />
           </button>
         </div>
-
         {currentMode === 'onboarding' ? (
-          <div className="flex flex-col items-center text-center gap-6">
-            <div className="text-[10px] font-black text-zinc-500 tracking-[0.25em] font-mono">
-              SYSTEM_MODULE_DIAGNOSTICS: 0{step + 1} / 0{STEPS.length}
-            </div>
-
-            <motion.div
-              key={step}
-              initial={{ scale: 0.8, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: 'spring', damping: 15 }}
-              className={cn("w-20 h-20 rounded-2xl flex items-center justify-center p-5 border", currentStep.color, currentStep.bgGlow)}
-            >
+          <div className="flex flex-col items-center text-center gap-4">
+            <p className="text-sm font-semibold text-zinc-300">Step {step + 1} of {STEPS.length}</p>
+            <motion.div key={step} initial={reduceMotion ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.3 }} className={cn('w-16 h-16 rounded-2xl flex items-center justify-center p-4 border', currentStep.color)}>
               <currentStep.icon className="w-full h-full" />
             </motion.div>
-
-            <div className="space-y-3 min-h-[140px] flex flex-col justify-center">
-              <motion.h2 
-                key={`t-${step}`}
-                initial={{ y: 10, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                className="text-xl font-black tracking-widest text-white uppercase font-mono"
-              >
-                {currentStep.title}
-              </motion.h2>
-              <motion.p 
-                key={`p-${step}`}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="text-xs text-zinc-400 font-medium leading-relaxed font-sans max-w-sm px-2"
-              >
-                {currentStep.desc}
-              </motion.p>
+            <div className="space-y-2 min-h-24">
+              <h3 className="text-xl font-bold tracking-tight text-white">{currentStep.title}</h3>
+              <p className="text-sm font-medium leading-relaxed text-zinc-300" aria-live="polite">{currentStep.desc}</p>
             </div>
-
-            {/* Stepper Progress Bar */}
-            <div className="flex gap-1.5 w-full py-2">
-              {STEPS.map((_, idx) => (
-                <div 
-                  key={idx}
-                  className={cn(
-                    "flex-1 h-1.5 rounded-full transition-all duration-500",
-                    idx === step 
-                      ? "bg-[#f59e0b] shadow-[0_0_8px_#f59e0b]" 
-                      : idx < step 
-                        ? "bg-[#f59e0b]/50" 
-                        : "bg-zinc-800"
-                  )}
-                />
-              ))}
+            <div role="progressbar" aria-label="Guide progress" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1} className="flex gap-1.5 w-full py-2">
+              {STEPS.map((_, idx) => <span key={idx} className={cn('flex-1 h-1.5 rounded-full transition-colors duration-300', idx <= step ? 'bg-[#f59e0b]' : 'bg-zinc-700')} />)}
             </div>
-
-            <div className="flex gap-3 w-full mt-2">
-              {step > 0 && (
-                <button
-                  onClick={back}
-                  className="flex-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 py-3.5 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all active:scale-95 border border-zinc-700/50"
-                >
-                  Back
-                </button>
-              )}
-              
-              <button
-                onClick={next}
-                className="flex-[2] bg-[#f59e0b] hover:bg-amber-500 text-black py-3.5 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all active:scale-95 shadow-lg shadow-[#f59e0b]/20 flex items-center justify-center gap-1.5"
-              >
-                <span>
-                  {step === STEPS.length - 1 
-                    ? (initialMode === 'helphub' ? 'Return to Hub' : 'INITIALIZE SYSTEM') 
-                    : 'ACKNOWLEDGE'}
-                </span>
-                <ArrowRight className="w-3.5 h-3.5" />
+            <div className="flex gap-2 w-full">
+              {step > 0 && <button type="button" onClick={() => setStep(n => n - 1)} className="min-h-11 flex-1 bg-zinc-800 text-zinc-200 rounded-xl font-semibold text-sm">Back</button>}
+              <button type="button" onClick={next} className="min-h-11 flex-[2] bg-[#f59e0b] hover:bg-amber-500 text-black rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors">
+                {step === STEPS.length - 1 ? (initialMode === 'helphub' ? 'Back to help' : 'Done') : 'Next'}
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
-
-            {initialMode === 'helphub' && (
-              <button 
-                onClick={() => setCurrentMode('helphub')}
-                className="text-zinc-500 hover:text-[#f59e0b] text-[9px] font-black uppercase tracking-widest transition-colors font-mono"
-              >
-                ← Back to Operator Manual
-              </button>
-            )}
+            <button type="button" onClick={initialMode === 'helphub' ? () => setCurrentMode('helphub') : onComplete} className="min-h-11 px-4 text-sm font-semibold text-zinc-300 hover:text-[#f59e0b]">
+              {initialMode === 'helphub' ? 'Back to help' : 'Skip tour'}
+            </button>
           </div>
         ) : (
-          <div className="space-y-6">
-            <div className="text-center">
-              <h2 className="text-2xl font-black tracking-widest text-[#f59e0b] uppercase font-mono">SYSTEM HANDBOOK</h2>
-              <p className="text-[10px] text-zinc-500 uppercase font-mono mt-1 tracking-wider">active Core & location tracking Directives</p>
+          <div className="space-y-4">
+            <div>
+              <h3 className="text-xl font-bold text-white">How it works</h3>
+              <p className="text-sm text-zinc-300 mt-1">Learn at your own pace.</p>
             </div>
-
-            {/* Interactive list of app features */}
-            <div className="space-y-2.5 max-h-[360px] overflow-y-auto pr-1">
-              {/* Tour Relaunch trigger */}
-              <button
-                onClick={handleLaunchTour}
-                className="w-full flex items-center justify-between p-4 rounded-2xl bg-gradient-to-r from-amber-500/10 to-transparent hover:from-amber-500/15 border border-amber-500/20 text-left transition-all active:scale-[0.98] group"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-lg bg-amber-500/20 flex items-center justify-center text-[#f59e0b]">
-                    <Radar className="w-4 h-4 animate-pulse" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-black uppercase text-white tracking-widest">RUN SYSTEMS TOUR</h4>
-                    <p className="text-[9px] text-zinc-400 mt-0.5">Walkthrough of all system elements and features</p>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-[#f59e0b] group-hover:translate-x-1 transition-transform" />
-              </button>
-
-              {STEPS.map((s) => {
+            <button type="button" onClick={handleLaunchTour} className="min-h-11 w-full flex items-center gap-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-left">
+              <Radar className="w-5 h-5 text-[#f59e0b] shrink-0" />
+              <span className="flex-1 text-sm font-semibold text-white">Start interactive tour</span>
+              <ChevronRight className="w-4 h-4 text-[#f59e0b]" />
+            </button>
+            <div className="space-y-2">
+              {STEPS.map((s, idx) => {
                 const isOpen = openSection === s.title;
                 return (
-                  <div key={s.title} className="bg-zinc-900 border border-zinc-800 rounded-2xl overflow-hidden transition-all">
-                    <button
-                      onClick={() => setOpenSection(isOpen ? null : s.title)}
-                      className="w-full flex items-center justify-between p-3.5 text-left transition-colors hover:bg-zinc-800/40"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className={cn("w-7 h-7 rounded-lg flex items-center justify-center border", s.color)}>
-                          <s.icon className="w-4 h-4" />
-                        </div>
-                        <span className="text-xs font-black uppercase tracking-wider text-zinc-200 font-mono">{s.title.replace(/_/g, ' ')}</span>
-                      </div>
-                      <ChevronRight className={cn("w-4 h-4 text-zinc-500 transition-transform duration-300", isOpen && "rotate-90 text-[#f59e0b]")} />
+                  <section key={s.title} className="border border-zinc-800 rounded-xl overflow-hidden">
+                    <button type="button" aria-expanded={isOpen} aria-controls={`rider-guide-${idx}`} onClick={() => setOpenSection(isOpen ? null : s.title)} className="min-h-11 w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-zinc-800/40">
+                      <s.icon className="w-5 h-5 shrink-0 text-[#f59e0b]" />
+                      <span className="flex-1 text-sm font-semibold text-zinc-200">{s.title}</span>
+                      <ChevronRight aria-hidden="true" className={cn('w-4 h-4 text-zinc-400 transition-transform', isOpen && 'rotate-90')} />
                     </button>
-
                     <AnimatePresence initial={false}>
                       {isOpen && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: "auto", opacity: 1 }}
-                          exit={{ height: 0, opacity: 0 }}
-                          transition={{ duration: 0.2 }}
-                          className="overflow-hidden"
-                        >
-                          <div className="p-4 pt-1 border-t border-zinc-800/50 bg-zinc-950/40 text-[11px] text-zinc-400 leading-relaxed font-sans">
-                            {s.desc}
-                          </div>
+                        <motion.div id={`rider-guide-${idx}`} initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduceMotion ? 0 : 0.25 }} className="p-3 border-t border-zinc-800 text-sm leading-relaxed text-zinc-300">
+                          {s.desc}
                         </motion.div>
                       )}
                     </AnimatePresence>
-                  </div>
+                  </section>
                 );
               })}
             </div>
-
-            <div className="pt-2 border-t border-zinc-800 flex justify-between items-center text-[10px] text-zinc-600 font-mono">
-              <span className="uppercase text-[8px] tracking-widest text-[#f59e0b]">CORE_V1.4.3</span>
-              <span>Connection_STATUS: LOGGED</span>
-            </div>
-
-            <button
-              onClick={onComplete}
-              className="w-full bg-[#f59e0b] hover:bg-amber-500 text-black py-3.5 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all active:scale-95 shadow-md font-mono"
-            >
-              CLOSE MANUAL
-            </button>
+            <button type="button" onClick={onComplete} className="min-h-11 w-full bg-[#f59e0b] text-black rounded-xl font-bold text-sm">Close help</button>
           </div>
         )}
       </motion.div>

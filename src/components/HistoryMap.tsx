@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import Map, { Source, Layer } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { DeliveryOrder } from '../types';
@@ -12,37 +12,8 @@ export const HistoryMap = React.memo(({ order, highContrast }: { order: Delivery
   const hasCoordinates = [order.shop_lat, order.shop_lng, order.lat, order.lng]
     .every((value) => value != null && Number.isFinite(Number(value)));
 
-  const [routeCoordinates, setRouteCoordinates] = useState<number[][]>(() => hasCoordinates ? [[shopLng, shopLat], [dropLng, dropLat]] : []);
-
-  useEffect(() => {
-    if (!hasCoordinates) return;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6000); // 6 second timeout
-
-    fetch(`https://router.project-osrm.org/route/v1/driving/${shopLng},${shopLat};${dropLng},${dropLat}?geometries=geojson&overview=full`, {
-      signal: controller.signal
-    })
-      .then(res => {
-        clearTimeout(timeoutId);
-        return res.json();
-      })
-      .then(data => {
-        if (data.routes?.[0]?.geometry?.coordinates) {
-          setRouteCoordinates(data.routes[0].geometry.coordinates);
-        }
-      })
-      .catch(err => {
-        clearTimeout(timeoutId);
-        if (err.name !== 'AbortError' && err.message?.indexOf('abort') === -1) {
-          console.warn("History OSRM routing failed", err);
-        }
-      });
-
-    return () => {
-      controller.abort();
-      clearTimeout(timeoutId);
-    };
-  }, [hasCoordinates, shopLat, shopLng, dropLat, dropLng]);
+  // Historical direct line only; do not send customer addresses to public routing.
+  const routeCoordinates = useMemo(() => hasCoordinates ? [[shopLng, shopLat], [dropLng, dropLat]] : [], [hasCoordinates, shopLat, shopLng, dropLat, dropLng]);
 
   const routeGeoJSON = useMemo(() => {
     return {
@@ -68,7 +39,7 @@ export const HistoryMap = React.memo(({ order, highContrast }: { order: Delivery
           zoom: 12
         }}
         mapStyle={highContrast !== undefined ? (highContrast ? CARTO_LIGHT_RASTER : CARTO_DARK_RASTER) : (localStorage.getItem('localeats_contrast') === 'true' ? CARTO_LIGHT_RASTER : CARTO_DARK_RASTER)}
-        attributionControl={false}
+        attributionControl={true}
         interactive={false}
         style={{ width: '100%', height: '100%' }}
       >

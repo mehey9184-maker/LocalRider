@@ -63,6 +63,8 @@ export interface DeliveryOrder {
   items?: Array<string | { name?: string; quantity?: number; price?: number; [key: string]: unknown }>; // Optional list of items in the order
   merchant_rating?: number;
   merchant_feedback?: string;
+  notes?: string;
+  route_quote?: unknown; // optional future server road-quote envelope; never inferred locally
   payment_method?: 'cash_on_arrival' | 'card_online';
   payment_collected?: boolean;
   rider_name?: string;

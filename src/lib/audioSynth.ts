@@ -38,14 +38,18 @@ class PsychologicalAudioEngine {
     }
   }
 
+  // Resume existing audio on a deliberate user gesture, without playing anything.
+  public prepareFeedback(): void { void this.ensureResume(); }
+
   /**
    * 1. LOW-FREQUENCY BINAURAL Connection (Order Assigned / Accepted)
    * High-focus, reassuring rising vector. Stimulates dopamine production and driver focus.
    * Sine wave starting at 220Hz sweeping smoothly to 440Hz over 0.6 seconds.
    */
-  public async playOrderAssigned(): Promise<void> {
+  public async playOrderAssigned(stillVisible:()=>boolean=()=>true): Promise<void> {
     if (this.isMuted()) return;
     await this.ensureResume();
+    if (this.isMuted()||!stillVisible()||this.ctx?.state!=='running') return;
     try {
       const context = this.getContext();
       const osc = context.createOscillator();
@@ -166,9 +170,10 @@ class PsychologicalAudioEngine {
    * 4. CELEBRATORY EXALTATION SWEET CHORD (order Delivered & Cash Logged)
    * High frequency shimmer + rising victory sweep to validate rewarding efforts.
    */
-  public async playOrderDelivered(): Promise<void> {
+  public async playOrderDelivered(stillVisible:()=>boolean=()=>true): Promise<void> {
     if (this.isMuted()) return;
     await this.ensureResume();
+    if (this.isMuted()||!stillVisible()||this.ctx?.state!=='running') return;
     try {
       const context = this.getContext();
       const arpeggio = [261.63, 329.63, 392.00, 523.25, 659.25, 783.99, 1046.50];

@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
+const Chromium=process.env.CHROMIUM_MODULE?(await import(process.env.CHROMIUM_MODULE)).default:null;
+const origin=process.env.RIDER_PREVIEW_ORIGIN||'http://127.0.0.1:8765';
+const browser=await chromium.launch({...(Chromium?{executablePath:await Chromium.executablePath(),args:Chromium.args}:{}),headless:true});
+for(const width of [320,390,1440]){
+ const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block',reducedMotion:'reduce'});
+ const page=await context.newPage();const external=[],errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/*',r=>{if(r.request().url().startsWith(origin+'/'))return r.continue();external.push(r.request().url());return r.abort();});
+ await page.goto(origin+'/tests/rider-rehearsal.html');
+ await page.getByRole('heading',{name:'Welcome to LocalRider'}).waitFor();
+ await page.locator('header[data-rehearsal-controls] details summary').click();
+ const link=page.getByRole('button',{name:'About · Terms & privacy'});
+ await link.click();const legal=page.getByRole('dialog',{name:'About, terms & privacy'});await legal.waitFor();
+ assert.match(await legal.innerText(),/Pre-launch draft/);
+ assert.match(await legal.innerText(),/Rider deliveries, payouts and live chat are not open/);
+ assert.match(await legal.innerText(),/actual working arrangements/);
+ assert.ok(await legal.evaluate(el=>el.scrollWidth<=el.clientWidth));
+ await page.screenshot({path:`/tmp/rider-legal/terms-${width}.png`});
+ await legal.getByRole('button',{name:'Privacy',exact:true}).click();assert.match(await legal.innerText(),/retention schedule/);assert.match(await legal.innerText(),/Information Officer/);
+ assert.ok(await legal.evaluate(el=>el.scrollWidth<=el.clientWidth));
+ await legal.getByRole('button',{name:'SA laws',exact:true}).click();assert.equal(await legal.getByRole('link').count(),7);assert.match(await legal.getByRole('link',{name:/POPIA/}).getAttribute('href'),/gov.za/);
+ await legal.getByRole('button',{name:'Close terms and privacy'}).click();await legal.waitFor({state:'detached'});
+ await page.getByRole('button',{name:'Sign in',exact:true}).click();await link.waitFor();await link.click();await legal.waitFor();await page.keyboard.press('Escape');await legal.waitFor({state:'detached'});
+ assert.equal(await page.locator('#rider-email').count(),1);assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
+ console.log('PASS',width,'pre-account notice, terms, privacy, official sources, close and Escape. No external requests or runtime errors.');
+ await context.close();
+}
+await browser.close();

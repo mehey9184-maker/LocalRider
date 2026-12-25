@@ -1,118 +1,43 @@
-import React, { useState } from 'react';
-import { Scanner } from '@yudiel/react-qr-scanner';
-import { Camera, X, Keyboard } from 'lucide-react';
-
-interface QRScannerProps {
-  onScan: (code: string) => void;
-  onClose: () => void;
-}
-
-export const QRScanner = React.memo(function QRScanner({ onScan, onClose }: QRScannerProps) {
-  const [hasCamera, setHasCamera] = useState(true);
-  const [manualCode, setManualCode] = useState('');
-  const [showManual, setShowManual] = useState(false);
-
-  const handleManualSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = manualCode.trim().toUpperCase();
-    if (clean) {
-      onScan(clean);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4">
-      <button 
-        type="button"
-        onClick={onClose}
-        className="absolute top-6 right-6 p-2 bg-zinc-800 hover:bg-zinc-700 rounded-full text-white transition-colors"
-      >
-        <X className="w-6 h-6" />
-      </button>
-
-      <div className="w-full max-w-sm">
-        <h3 className="text-xl font-headline font-black italic uppercase text-white mb-2 text-center tracking-wider">
-          Scan Merchant QR
-        </h3>
-        <p className="text-[10px] text-zinc-400 text-center uppercase tracking-widest font-mono mb-6">
-          Terminal Uplink & Pairing
-        </p>
-
-        {(!hasCamera || showManual) ? (
-          <div className="bg-zinc-900 border border-zinc-800 p-6 rounded-3xl text-center space-y-4 shadow-2xl">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-[#f59e0b] flex items-center justify-center mx-auto">
-              <Camera className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-white font-bold text-sm">
-                {!hasCamera ? 'Camera stream unreadable or blocked.' : 'Manual Pairing Code'}
-              </p>
-              <p className="text-zinc-400 text-xs mt-1">
-                Enter the 6-character code displayed on the Merchant Terminal screen.
-              </p>
-            </div>
-
-            <form onSubmit={handleManualSubmit} className="space-y-3 pt-2">
-              <input
-                type="text"
-                maxLength={6}
-                value={manualCode}
-                onChange={(e) => setManualCode(e.target.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase())}
-                placeholder="FH6JJA"
-                className="w-full bg-black border border-zinc-700 rounded-xl px-4 py-3 text-xl font-mono font-bold tracking-[0.2em] text-center text-white outline-none focus:border-[#f59e0b] transition-all placeholder:tracking-normal"
-                autoFocus
-              />
-              <button
-                type="submit"
-                disabled={!/^[A-Z0-9]{6}$/.test(manualCode)}
-                className="w-full py-3 bg-[#f59e0b] hover:bg-[#d97706] text-black font-black uppercase text-xs tracking-widest rounded-xl transition-all disabled:opacity-40"
-              >
-                Submit Pairing Code
-              </button>
-            </form>
-
-            {hasCamera && showManual && (
-              <button
-                type="button"
-                onClick={() => setShowManual(false)}
-                className="text-xs text-zinc-400 hover:text-white underline pt-2 block mx-auto"
-              >
-                Switch back to Camera Scanner
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <div className="rounded-3xl overflow-hidden border-2 border-[#f59e0b] shadow-[0_0_40px_rgba(245,158,11,0.25)] relative bg-black min-h-[260px] flex items-center justify-center">
-              <Scanner 
-                onScan={(result) => {
-                  if (result && result.length > 0 && result[0]?.rawValue) {
-                    onScan(result[0].rawValue);
-                  }
-                }}
-                onError={(error) => {
-                  console.warn("QR Scanner notice (camera unavailable/blocked):", error);
-                  setHasCamera(false);
-                }}
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowManual(true)}
-              className="w-full py-3 bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-zinc-300 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all"
-            >
-              <Keyboard className="w-4 h-4 text-[#f59e0b]" />
-              Enter Code Manually
-            </button>
-          </div>
-        )}
-        
-        <p className="text-center text-zinc-500 font-black uppercase tracking-widest text-[10px] mt-6">
-          Point camera at shop's pairing QR or type pairing code
-        </p>
-      </div>
-    </div>
-  );
+import React,{lazy,Suspense,useEffect,useRef,useState} from 'react';
+const Scanner=lazy(()=>import('@yudiel/react-qr-scanner').then(module=>({default:module.Scanner})));
+import {Camera,X,Keyboard} from 'lucide-react';
+import {ErrorBoundary} from 'react-error-boundary';
+import {normalizeRiderPairingCode} from '../utils/riderRuntimePolicy';
+interface QRScannerProps {onScan:(code:string)=>void;onClose:()=>void;}
+export const QRScanner=React.memo(function QRScanner({onScan,onClose}:QRScannerProps){
+ const [hasCamera,setHasCamera]=useState(true);
+ const [manualCode,setManualCode]=useState('');
+ const [showManual,setShowManual]=useState(false);
+ const [error,setError]=useState('');
+ const input=useRef<HTMLInputElement>(null);
+ const emitted=useRef(false);
+ const modal=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{const dialog=modal.current;if(!dialog)return;dialog.showModal();return()=>{if(dialog.open)dialog.close();};},[]);
+ const accept=(raw:string)=>{
+  if(emitted.current)return;
+  const clean=normalizeRiderPairingCode(raw);
+  if(!clean){setError('Enter the six digits shown by the shop.');setShowManual(true);requestAnimationFrame(()=>input.current?.focus());return;}
+  emitted.current=true;onScan(clean);
+ };
+ const handleManualSubmit=(event:React.FormEvent)=>{event.preventDefault();accept(manualCode);};
+ return <dialog ref={modal} aria-modal="true" aria-labelledby="pair-qr-title" onCancel={e=>{e.preventDefault();onClose();}} className="m-0 fixed inset-0 w-full h-[100dvh] max-w-none max-h-none bg-rider-canvas text-rider-content backdrop:bg-black/90 flex flex-col items-center justify-center p-4 overflow-y-auto">
+  <button type="button" aria-label="Close shop scanner" onClick={onClose} className="absolute top-4 right-4 min-h-11 min-w-11 bg-zinc-800 rounded-full flex items-center justify-center text-white"><X size={22}/></button>
+  <div className="w-full max-w-sm space-y-4">
+   <h3 id="pair-qr-title" className="text-xl font-bold text-center">Scan shop QR</h3>
+   <p className="text-sm text-rider-secondary text-center">Pair with a preferred shop.</p>
+   {!hasCamera||showManual?<form onSubmit={handleManualSubmit} className="bg-rider-surface border border-rider-outline p-4 rounded-2xl space-y-3">
+    <Camera className="w-6 h-6 text-rider-action" aria-hidden="true"/>
+    <p className="font-semibold">{!hasCamera?'Camera unavailable':'Enter shop code'}</p>
+    <p className="text-xs text-rider-secondary">Use the six-digit code displayed on the Merchant Dashboard.</p>
+    <label htmlFor="scanner-pairing-code" className="text-sm font-semibold">Six-digit pairing code</label>
+    <input ref={input} id="scanner-pairing-code" type="text" inputMode="numeric" autoComplete="off" maxLength={24} value={manualCode} onChange={e=>{setManualCode(e.target.value);setError('');}} placeholder="001234" aria-invalid={Boolean(error)} aria-describedby={error?'scanner-pairing-error':undefined} className={'w-full min-h-12 rounded-xl bg-rider-raised px-3 text-lg font-mono border '+(error?'border-rider-negative':'border-rider-control-border')}/>
+    {error&&<p id="scanner-pairing-error" role="alert" className="text-sm text-rider-negative">{error}</p>}
+    <button type="submit" className="min-h-12 rounded-xl bg-rider-action text-rider-action-ink w-full font-semibold">Submit pairing code</button>
+    {hasCamera&&<button type="button" onClick={()=>{setShowManual(false);setError('');}} className="min-h-11 text-sm text-rider-secondary underline">Switch back to camera</button>}
+   </form>:<div className="space-y-4">
+    <div className="rounded-2xl overflow-hidden border border-rider-action bg-black min-h-[260px]"><ErrorBoundary fallback={<p role="alert" className="p-4 text-sm text-rider-negative">Camera could not start. Enter the shop code manually below.</p>}><Suspense fallback={<p className="p-4 text-sm text-rider-secondary">Opening camera…</p>}><Scanner onScan={result=>{if(result[0]?.rawValue)accept(result[0].rawValue);}} onError={()=>{setHasCamera(false);}}/></Suspense></ErrorBoundary></div>
+    <button type="button" onClick={()=>{setShowManual(true);setError('');}} className="min-h-12 w-full rounded-xl border border-rider-outline bg-rider-surface text-sm font-semibold flex items-center justify-center gap-2"><Keyboard size={18} aria-hidden="true"/>Enter code manually</button>
+   </div>}
+  </div>
+ </dialog>;
 });
-

@@ -1,39 +1,48 @@
 import * as React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { cn } from '../lib/utils';
-import { DeliveryStatus } from '../types';
+import { Clock, ClipboardCheck, PackageCheck, Navigation, CheckCircle2, XCircle, CircleMinus } from 'lucide-react';
+import type { DeliveryStatus } from '../types';
 
 interface StatusBadgeProps {
   status: DeliveryStatus;
 }
 
-export const StatusBadge = React.memo(({ status }: StatusBadgeProps) => {
-  const styles: Record<DeliveryStatus, string> = {
-    finding_rider: 'bg-orange-500/10 text-orange-500 border-orange-500/20',
-    rider_assigned: 'bg-blue-500/10 text-blue-500 border-blue-500/20',
-    picked_up: 'bg-purple-500/10 text-purple-500 border-purple-500/20',
-    delivering: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
-    delivered: 'bg-[#f59e0b]/10 text-[#f59e0b] border-[#f59e0b]/20',
-    cancelled: 'bg-red-500/10 text-red-500 border-red-500/20',
-    none: 'bg-zinc-500/10 text-zinc-500 border-zinc-500/20',
-  };
+const styles: Record<DeliveryStatus, string> = {
+  finding_rider: 'bg-rider-warning-bg text-rider-warning border-rider-warning/30',
+  rider_assigned: 'bg-rider-info-bg text-rider-info border-rider-info/30',
+  picked_up: 'bg-rider-info-bg text-rider-info border-rider-info/30',
+  delivering: 'bg-rider-warning-bg text-rider-warning border-rider-warning/30',
+  delivered: 'bg-rider-positive-bg text-rider-positive border-rider-positive/30',
+  cancelled: 'bg-rider-negative-bg text-rider-negative border-rider-negative/30',
+  none: 'bg-rider-raised text-rider-secondary border-rider-outline',
+};
+const labels: Record<DeliveryStatus, string> = {
+  finding_rider: 'Finding rider',
+  rider_assigned: 'Rider assigned',
+  picked_up: 'Picked up',
+  delivering: 'Delivering',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+  none: 'Not assigned',
+};
 
+const icons = { finding_rider: Clock, rider_assigned: ClipboardCheck, picked_up: PackageCheck, delivering: Navigation, delivered: CheckCircle2, cancelled: XCircle, none: CircleMinus };
+
+export const StatusBadge = React.memo(({ status }: StatusBadgeProps) => {
+  const reduceMotion = useReducedMotion();
+  const Icon = icons[status] || CircleMinus;
   return (
-    <AnimatePresence mode="wait">
-      <motion.span 
-        key={status}
-        initial={{ opacity: 0, y: 10, scale: 0.95 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: -10, scale: 0.95 }}
-        transition={{ duration: 0.2, ease: "easeOut" }}
-        className={cn(
-          "text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded border italic inline-block", 
-          styles[status] || styles.none
-        )}
-      >
-        {(status || '').replace('_', ' ')}
-      </motion.span>
-    </AnimatePresence>
+    <motion.span
+      key={status}
+      initial={reduceMotion ? false : { opacity: 0.75 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reduceMotion ? 0 : 0.28 }}
+      className={cn('inline-flex max-w-full min-h-6 items-center gap-1.5 text-xs font-semibold leading-4 px-2 py-1 rounded-full border break-words', styles[status] || styles.none)}
+    >
+      <Icon size={14} strokeWidth={1.9} aria-hidden="true" className="shrink-0"/>
+      {labels[status] || 'Status unavailable'}
+    </motion.span>
   );
 });
 

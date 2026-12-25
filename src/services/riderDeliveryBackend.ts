@@ -1,5 +1,6 @@
 import { getAuth } from "firebase/auth";
 import { getFirebaseApp } from "../lib/firebase";
+import { RiderApiError, requestRiderPayload, validateRiderOrder, validateRiderOrders } from "./riderApiContract";
 
 export interface BackendResponse<T = unknown> {
   success: boolean;
@@ -42,142 +43,73 @@ const apiError = (code: string, message: string): BackendResponse<never> => ({
   error: { code, message },
 });
 
+const confirmedStatus = {
+  claim: "rider_assigned",
+  "picked-up": "picked_up",
+  delivering: "delivering",
+  delivered: "delivered",
+} as const;
+
+const request = (
+  path: string,
+  method: "GET" | "POST",
+  body?: Record<string, unknown>,
+) => {
+  const app = getFirebaseApp();
+  return requestRiderPayload({
+    apiUrl: import.meta.env.VITE_LOCALEATS_API_URL,
+    getCurrentUser: () => app ? getAuth(app).currentUser : null,
+    fetcher: fetch,
+  }, { path: `/orders/${path}`, method, body });
+};
+
+const reportApiError = (error: unknown): BackendResponse<never> => error instanceof RiderApiError
+  ? apiError(error.code, error.message)
+  : apiError("UNAVAILABLE", "LocalEats rider service is unavailable. Refresh before retrying.");
+
 const callRiderOrderApi = async (
   orderId: string,
-  action: "claim" | "picked-up" | "delivering" | "delivered",
+  action: keyof typeof confirmedStatus,
   body?: Record<string, unknown>,
 ): Promise<BackendResponse<Record<string, unknown>>> => {
-  if (!orderId) return apiError("INVALID_ARGUMENT", "Missing order_id");
-
-  const apiUrl = import.meta.env.VITE_LOCALEATS_API_URL?.replace(/\/$/, "");
-  if (!apiUrl) {
-    return apiError("UNAVAILABLE", "LocalEats rider service is not configured.");
-  }
-
-  const app = getFirebaseApp();
-  const user = app ? getAuth(app).currentUser : null;
-  if (!user) return apiError("UNAUTHENTICATED", "Sign in before changing a delivery.");
-
+  if (!orderId.trim()) return apiError("INVALID_ARGUMENT", "Missing order_id");
   try {
-    const token = await user.getIdToken();
-    const response = await fetch(
-      `${apiUrl}/api/v1/rider/orders/${encodeURIComponent(orderId)}/${action}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer fb-${token}`,
-        },
-        body: JSON.stringify(body ?? {}),
-      },
-    );
-    const contentType = response.headers.get("content-type") || "";
-    if (!contentType.includes("application/json")) {
-      return apiError("INVALID_RESPONSE", "LocalEats rider service returned an invalid response.");
-    }
-    const payload: unknown = await response.json();
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      return apiError("INVALID_RESPONSE", "LocalEats rider service returned an invalid response.");
-    }
-    const data = payload as Record<string, unknown>;
-    if (!response.ok || data.success !== true) {
-      return apiError(
-        typeof data.code === "string" ? data.code : "REQUEST_FAILED",
-        typeof data.error === "string" ? data.error : "Delivery action failed.",
-      );
-    }
-    if (!data.order || typeof data.order !== "object" || Array.isArray(data.order)) {
-      return apiError("INVALID_RESPONSE", "The database did not confirm the delivery change.");
-    }
-    return { success: true, data: data.order as Record<string, unknown> };
+    const payload = await request(`${encodeURIComponent(orderId)}/${action}`, "POST", body ?? {});
+    const order = validateRiderOrder(payload.order, orderId, [confirmedStatus[action]]);
+    return { success: true, data: order };
   } catch (error) {
-    return apiError(
-      "UNAVAILABLE",
-      error instanceof Error ? error.message : "LocalEats rider service is unavailable.",
-    );
+    return reportApiError(error);
   }
 };
 
-const getRiderOrderApi = async (
-  path: string,
-  responseKey: "order" | "orders",
-): Promise<BackendResponse<Record<string, unknown> | Record<string, unknown>[]>> => {
-  const apiUrl = import.meta.env.VITE_LOCALEATS_API_URL?.replace(/\/$/, "");
-  if (!apiUrl) return apiError("UNAVAILABLE", "LocalEats rider service is not configured.");
-  const app = getFirebaseApp();
-  const user = app ? getAuth(app).currentUser : null;
-  if (!user) return apiError("UNAUTHENTICATED", "Sign in to load deliveries.");
-  try {
-    const token = await user.getIdToken();
-    const response = await fetch(`${apiUrl}/api/v1/rider/orders/${path}`, {
-      headers: { Authorization: `Bearer fb-${token}` },
-    });
-    const contentType = response.headers.get("content-type") || "";
-    if (!contentType.includes("application/json")) {
-      return apiError("INVALID_RESPONSE", "LocalEats rider service returned an invalid response.");
-    }
-    const payload: unknown = await response.json();
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      return apiError("INVALID_RESPONSE", "LocalEats rider service returned an invalid response.");
-    }
-    const data = payload as Record<string, unknown>;
-    const value = data[responseKey];
-    const validValue = responseKey === "orders"
-      ? Array.isArray(value)
-      : Boolean(value && typeof value === "object" && !Array.isArray(value));
-    if (!response.ok || data.success !== true || !validValue) {
-      return apiError(
-        typeof data.code === "string" ? data.code : "REQUEST_FAILED",
-        typeof data.error === "string" ? data.error : "Deliveries could not be loaded.",
-      );
-    }
-    return { success: true, data: value as Record<string, unknown> | Record<string, unknown>[] };
-  } catch (error) {
-    return apiError("UNAVAILABLE", error instanceof Error ? error.message : "Deliveries could not be loaded.");
-  }
-};
-
-export const fetchAvailableDeliveries = async (): Promise<BackendResponse<Record<string, unknown>[]>> => {
-  const apiUrl = import.meta.env.VITE_LOCALEATS_API_URL?.replace(/\/$/, "");
-  if (!apiUrl) return apiError("UNAVAILABLE", "LocalEats rider service is not configured.");
-  const app = getFirebaseApp();
-  const user = app ? getAuth(app).currentUser : null;
-  if (!user) return apiError("UNAUTHENTICATED", "Sign in to load deliveries.");
-  try {
-    const token = await user.getIdToken();
-    const response = await fetch(`${apiUrl}/api/v1/rider/orders/available`, {
-      headers: { Authorization: `Bearer fb-${token}` },
-    });
-    const payload: unknown = await response.json();
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      return apiError("INVALID_RESPONSE", "LocalEats rider service returned an invalid response.");
-    }
-    const data = payload as Record<string, unknown>;
-    if (!response.ok || data.success !== true || !Array.isArray(data.orders)) {
-      return apiError(
-        typeof data.code === "string" ? data.code : "REQUEST_FAILED",
-        typeof data.error === "string" ? data.error : "Deliveries could not be loaded.",
-      );
-    }
-    return { success: true, data: data.orders as Record<string, unknown>[] };
-  } catch (error) {
-    return apiError("UNAVAILABLE", error instanceof Error ? error.message : "Deliveries could not be loaded.");
-  }
-};
-
-export const fetchRiderDeliveries = async (
-  scope: "active" | "history",
+const getRiderOrderList = async (
+  scope: "available" | "active" | "history",
 ): Promise<BackendResponse<Record<string, unknown>[]>> => {
-  const result = await getRiderOrderApi(`mine?scope=${scope}`, "orders");
-  return result as BackendResponse<Record<string, unknown>[]>;
+  try {
+    const payload = await request(scope === "available" ? "available" : `mine?scope=${scope}`, "GET");
+    return { success: true, data: validateRiderOrders(payload.orders, scope) };
+  } catch (error) {
+    return reportApiError(error);
+  }
 };
+
+export const fetchAvailableDeliveries = () => getRiderOrderList("available");
+
+export const fetchRiderDeliveries = (scope: "active" | "history") => getRiderOrderList(scope);
 
 export const fetchRiderDelivery = async (
   orderId: string,
 ): Promise<BackendResponse<Record<string, unknown>>> => {
-  if (!orderId) return apiError("INVALID_ARGUMENT", "Missing order_id");
-  const result = await getRiderOrderApi(encodeURIComponent(orderId), "order");
-  return result as BackendResponse<Record<string, unknown>>;
+  if (!orderId.trim()) return apiError("INVALID_ARGUMENT", "Missing order_id");
+  try {
+    const payload = await request(encodeURIComponent(orderId), "GET");
+    const order = validateRiderOrder(payload.order, orderId, [
+      "rider_assigned", "picked_up", "delivering", "delivered", "cancelled",
+    ]);
+    return { success: true, data: order };
+  } catch (error) {
+    return reportApiError(error);
+  }
 };
 
 export const claimDeliveryMission = async (
@@ -237,7 +169,9 @@ export const completeDelivery = async (
     data: {
       order_id: String(result.data.id),
       delivery_status: String(result.data.delivery_status),
-      earnings_awarded: Number(result.data.earnings_awarded ?? 0),
+      // The current API returns the confirmed order, not a separate earnings receipt.
+      // Never infer a credit from delivery_fee or a client-supplied value.
+      earnings_awarded: 0,
       order: result.data,
     },
   };

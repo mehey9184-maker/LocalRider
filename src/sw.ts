@@ -1,93 +1,57 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { precacheAndRoute } from 'workbox-precaching';
+import {isCartoRasterTile,tileCacheExpiry,RIDER_TILE_CACHE_NAME,RIDER_TILE_META_NAME,RIDER_TILE_CACHE_MAX_ENTRIES,RIDER_TILE_CACHE_MAX_AGE_MS} from './utils/riderMapPolicy';
 
 declare const self: any;
 
 // Precache resources handled by Vite PWA
 precacheAndRoute(self.__WB_MANIFEST);
 
-// Normalize map subdomains for maximum cache match rates
-function matchNormalizedTile(cache: Cache, requestUrl: string): Promise<Response | undefined> {
-  const urlObj = new URL(requestUrl);
-  if (!urlObj.hostname.includes('basemaps.cartocdn.com')) {
-    return cache.match(requestUrl);
-  }
-  
-  const normalizedPath = urlObj.pathname; // e.g., /dark_all/15/19321/10243@2x.png
-  const normalizedUrlA = `https://a.basemaps.cartocdn.com${normalizedPath}`;
-  const normalizedUrlB = `https://b.basemaps.cartocdn.com${normalizedPath}`;
-  const normalizedUrlC = `https://c.basemaps.cartocdn.com${normalizedPath}`;
-  const normalizedUrlD = `https://d.basemaps.cartocdn.com${normalizedPath}`;
-
-  return cache.match(normalizedUrlA)
-    .then(r => r || cache.match(normalizedUrlB))
-    .then(r => r || cache.match(normalizedUrlC))
-    .then(r => r || cache.match(normalizedUrlD))
-    .then(r => r || cache.match(requestUrl));
+// Cache only on-demand raster responses, never provider bulk prefetch.
+// An exact host/path plus original query key preserves provider access controls.
+let cacheSweepAt=0;
+async function sweepExpired(tiles:Cache,meta:Cache){
+ const now=Date.now();
+ if(now-cacheSweepAt<24*3600000)return;
+ cacheSweepAt=now;
+ const keys=await tiles.keys();
+ await Promise.all(keys.map(async key=>{
+   const record=await meta.match(key);
+   const expiry=record?Number(await record.text()):0;
+   if(!Number.isFinite(expiry)||expiry<=now||expiry>now+RIDER_TILE_CACHE_MAX_AGE_MS)await Promise.all([tiles.delete(key),meta.delete(key)]);
+ }));
 }
-
-// Intercept network requests for tiles and routing to allow zero-data offline mode
-self.addEventListener('fetch', (event: any) => {
-  const url = new URL(event.request.url);
-
-  // 1. Intercept Map Tiles (basemaps.cartocdn.com)
-  if (url.hostname.includes('basemaps.cartocdn.com')) {
-    event.respondWith(
-      caches.open('localeats-map-tiles-v1').then((cache) => {
-        const cleanUrl = new URL(event.request.url);
-        const isForceOffline = cleanUrl.searchParams.get('force_offline') === 'true';
-        cleanUrl.searchParams.delete('force_offline');
-
-        return matchNormalizedTile(cache, cleanUrl.toString()).then((cachedResponse) => {
-          if (cachedResponse) {
-            return cachedResponse;
-          }
-
-          if (isForceOffline) {
-            // EXPLICITLY BLOCK network request to guarantee zero data usage in low-signal areas!
-            // Return a 1x1 transparent PNG to prevent broken tile icons on the map
-            return new Response(
-              new Uint8Array([
-                0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-                0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-                0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00,
-                0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
-                0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
-                0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82
-              ]),
-              { headers: { 'Content-Type': 'image/png' } }
-            );
-          }
-
-          // In hybrid mode, try to fetch from network and cache it for subsequent offline use
-          return fetch(event.request).then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
-              cache.put(cleanUrl.toString(), networkResponse.clone());
-            }
-            return networkResponse;
-          }).catch(() => {
-            // If completely offline and not cached, fail gracefully
-            return new Response(new Uint8Array([]), { status: 404 });
-          });
-        });
-      })
-    );
-    return;
-  }
-
-  // 2. Intercept OSRM Routing (router.project-osrm.org)
-  if (url.hostname.includes('router.project-osrm.org')) {
-    const isForceOffline = url.searchParams.get('force_offline') === 'true';
-    if (isForceOffline) {
-      event.respondWith(
-        new Response(
-          JSON.stringify({ error: "Offline routing active - cellular bypassed" }),
-          { status: 503, headers: { 'Content-Type': 'application/json' } }
-        )
-      );
-      return;
-    }
-  }
+self.addEventListener('activate',(event:any)=>{
+ event.waitUntil(Promise.all([caches.delete('localeats-map-tiles-v1'),Promise.all([caches.open(RIDER_TILE_CACHE_NAME),caches.open(RIDER_TILE_META_NAME)]).then(([tiles,meta])=>sweepExpired(tiles,meta)).catch(()=>{})]));
+});
+async function cachedTile(request:Request):Promise<Response>{
+ const url=new URL(request.url),cachedOnly=url.searchParams.get('force_offline')==='true';
+ url.searchParams.delete('force_offline');
+ const key=new Request(url.toString(),request);
+ let tiles:Cache|undefined,meta:Cache|undefined;
+ try {
+   tiles=await caches.open(RIDER_TILE_CACHE_NAME);meta=await caches.open(RIDER_TILE_META_NAME);await sweepExpired(tiles,meta);
+   const [existing,record]=await Promise.all([tiles.match(key),meta.match(key)]);
+   const expires=record?Number(await record.text()):0;
+   if(existing&&Number.isFinite(expires)&&expires>Date.now()&&expires<=Date.now()+RIDER_TILE_CACHE_MAX_AGE_MS)return existing;
+   if(existing||record)await Promise.all([tiles.delete(key),meta.delete(key)]);
+ } catch { /* unavailable storage must not break normal map requests */ }
+ if(cachedOnly)return new Response(null,{status:404,statusText:'Tile not cached'});
+ try {
+   const response=await fetch(key);
+   const expires=tileCacheExpiry(Date.now(),response.headers.get('cache-control'));
+   if(response.status===200&&expires&&tiles&&meta){
+     try {
+       await Promise.all([tiles.put(key,response.clone()),meta.put(key,new Response(String(expires)))]);
+       const keys=await tiles.keys();
+       await Promise.all(keys.slice(0,Math.max(0,keys.length-RIDER_TILE_CACHE_MAX_ENTRIES)).map(k=>Promise.all([tiles!.delete(k),meta!.delete(k)])));
+     } catch { /* quota failure: return the fetched tile, never claim it was cached */ }
+   }
+   return response;
+ } catch {return new Response(null,{status:404,statusText:'Tile unavailable'});}
+}
+self.addEventListener('fetch',(event:any)=>{
+ if(event.request.method==='GET'&&isCartoRasterTile(event.request.url))event.respondWith(cachedTile(event.request));
 });
 
 // Handle push events

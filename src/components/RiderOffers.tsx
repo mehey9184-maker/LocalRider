@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Clock, MapPin, RefreshCw, Store, ChevronDown, ChevronUp, ChevronRight, Bike, ShoppingBag, CreditCard, Loader2, CheckCircle2, AlertCircle} from 'lucide-react';
+import {Clock, MapPin, RefreshCw, Store, ChevronDown, ChevronUp, ChevronRight, Bike, ShoppingBag, CreditCard, Loader2, Check, AlertCircle} from 'lucide-react';
 import type { DeliveryOrder, ShopConnection, AppView } from '../types';
 import {feeLabel,merchantNameForOrder,readRiderRouteQuote,riderOrderReference} from '../utils/riderOperations';
 import {motion,AnimatePresence,useReducedMotion} from 'motion/react';
@@ -43,8 +43,10 @@ export function RiderOffers({orders,connections,isOnline,offerReadState,activeCo
   try{outcome=await onAccept(confirmed.id);}catch{outcome=riderClaimFailure(undefined);}
   if(!mounted.current)return;
   if(outcome.kind==='claimed'){
+   await minimumPause;
+   if(!mounted.current)return;
    setPhase('claimed');
-   await Promise.all([minimumPause,new Promise<void>(resolve=>setTimeout(resolve,600))]);
+   await new Promise<void>(resolve=>setTimeout(resolve,1050));
    if(mounted.current){setSelected(null);setView('move');}
   }else{setAnswer(outcome.message);setPhase(outcome.kind);claimLock.current=false;}
  };
@@ -93,13 +95,22 @@ export function RiderOffers({orders,connections,isOnline,offerReadState,activeCo
      <button id={`accept-dispatch-btn-${order.id}`} type="button" disabled={!isOnline||limit||busy} onClick={()=>choose(order)} className="min-h-11 flex-1 rounded-xl px-3 text-sm bg-rider-action text-rider-action-ink font-bold disabled:opacity-50">Review offer</button></div>
    </motion.article>})}
   {selected&&<dialog ref={dialog} aria-labelledby="rider-offer-confirm" onCancel={e=>{e.preventDefault();closeReview();}} className="m-auto w-[min(92vw,390px)] rounded-3xl border border-rider-outline bg-rider-raised text-rider-content p-5 backdrop:bg-black/70">
-    <h2 id="rider-offer-confirm" className="text-lg font-bold">{phase==='claimed'?'Order claimed':phase==='taken'?'Order no longer available':'Accept this delivery?'}</h2>
+    {phase==='claimed'?<div data-claim-success role="status" aria-live="polite" className="flex flex-col items-center text-center py-5 gap-3">
+      <motion.div initial={reduced?false:{opacity:0,scale:.8}} animate={{opacity:1,scale:1}} transition={{duration:reduced?0:.32,ease:'easeOut'}} className="size-20 rounded-full border-2 border-rider-positive bg-rider-positive-bg text-rider-positive flex items-center justify-center">
+       <Check size={48} strokeWidth={2} aria-hidden="true"/>
+      </motion.div>
+      <h2 id="rider-offer-confirm" className="text-xl font-bold">Order claimed</h2>
+      <p className="text-sm text-rider-secondary">Opening your delivery…</p>
+    </div>:<>
+    <h2 id="rider-offer-confirm" className="text-lg font-bold">{phase==='taken'?'Order no longer available':'Accept this delivery?'}</h2>
     <p className="mt-2 text-sm text-rider-secondary">{phase==='review'&&confirmed?merchantNameForOrder(confirmed,connections)+' · '+feeLabel(confirmed.delivery_fee)+' delivery fee':summary}</p>
     <div role="status" aria-live="polite" className="mt-3 min-h-12 flex items-center gap-2 text-sm">
-     {phase==='checking'?<span>Making sure this order is still available.</span>:phase==='claimed'?<span className="font-semibold text-rider-positive">Assignment confirmed by LocalEats. Opening your delivery…</span>:phase==='taken'||phase==='refresh-required'?<><AlertCircle size={20} className="text-rider-warning shrink-0"/><span>{answer}</span></>:confirmed?<p className="text-xs text-rider-secondary">Only the server can confirm your assignment.</p>:<p className="text-xs text-rider-warning">This offer has changed. Refresh before accepting.</p>}
+     {phase==='checking'?<span>Making sure this order is still available.</span>:phase==='taken'||phase==='refresh-required'?<><AlertCircle size={20} className="text-rider-warning shrink-0"/><span>{answer}</span></>:confirmed?<p className="text-xs text-rider-secondary">Only the server can confirm your assignment.</p>:<p className="text-xs text-rider-warning">This offer has changed. Refresh before accepting.</p>}
     </div>
     {phase==='taken'||phase==='refresh-required'||(phase==='review'&&!confirmed)?<div className="mt-4 grid grid-cols-2 gap-2"><button type="button" onClick={closeReview} className="min-h-11 rounded-xl bg-rider-surface border border-rider-outline font-semibold">Close</button><button type="button" onClick={async()=>{closeReview();await onRefresh();}} className="min-h-11 rounded-xl bg-rider-action text-rider-action-ink font-semibold">Refresh orders</button></div>:
-     <div className="mt-4 grid grid-cols-2 gap-2"><button autoFocus type="button" disabled={busy} onClick={closeReview} className="min-h-11 rounded-xl bg-rider-surface border border-rider-outline font-semibold disabled:opacity-50">Cancel</button><button type="button" disabled={!confirmed||busy||!isOnline||limit} aria-busy={phase==='checking'} aria-label={phase==='checking'?'Checking availability':phase==='claimed'?'Order claimed':'Accept Order'} onClick={claim} className={'min-h-11 rounded-xl font-semibold flex items-center justify-center gap-1.5 px-2 disabled:opacity-80 '+(phase==='claimed'?'bg-rider-positive text-black':'bg-rider-action text-rider-action-ink')}>{phase==='checking'?<> <Loader2 size={17} className={reduced?'':'animate-spin'}/>Checking…</>:phase==='claimed'?<><CheckCircle2 size={18}/>Claimed</>:'Accept Order'}</button></div>}
+     <div className="mt-4 grid grid-cols-2 gap-2"><button autoFocus type="button" disabled={busy} onClick={closeReview} className="min-h-11 rounded-xl bg-rider-surface border border-rider-outline font-semibold disabled:opacity-50">Cancel</button><button type="button" disabled={!confirmed||busy||!isOnline||limit} aria-busy={phase==='checking'} aria-label={phase==='checking'?'Checking availability':'Accept Order'} onClick={claim} className="min-h-11 rounded-xl font-semibold flex items-center justify-center gap-1.5 px-2 disabled:opacity-80 bg-rider-action text-rider-action-ink">{phase==='checking'?<><Loader2 size={17} className={reduced?'':'animate-spin'}/>Checking…</>:'Accept Order'}</button></div>}
+    </>}
+
   </dialog>}
  </section>;
 }

@@ -137,8 +137,10 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  const pendingClaim=page.getByRole('button',{name:'Checking availability',exact:true});await pendingClaim.waitFor();
  assert.equal(await pendingClaim.isEnabled(),false);
  await page.screenshot({path:`/tmp/rider-claim-checking-${width}.png`});
- const claimed=page.getByRole('button',{name:'Order claimed',exact:true});await claimed.waitFor();
- assert.equal(await claimed.isEnabled(),false);
+ const claimed=page.locator('[data-claim-success]');await claimed.waitFor();
+ assert.match(await claimed.innerText(),/Order claimed/);
+ assert.equal(await claimed.getByRole('button').count(),0);
+ assert.equal(await claimed.locator('svg').count(),1);
  await page.screenshot({path:`/tmp/rider-claim-confirmed-${width}.png`});
  const returnCue=page.locator('#active-delivery-return');
  const workspace=page.locator('[data-active-map-workspace]');

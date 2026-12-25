@@ -14,7 +14,7 @@ const now='2026-12-24T18:30:00Z';
 const base={id:'demo-order-01',shop_id:'demo-shop',product_name:'Sample meal',total_price:60,delivery_fee:15,city:'Example town',status:'ready',delivery_type:'delivery',created_at:now,updated_at:now};
 function order(){return {...base,delivery_status:stage,...(stage==='finding_rider'?{route_quote:{source:'server_route',distance_meters:2400,duration_seconds:1080,expires_at:new Date(Date.now()+600000).toISOString()}}:{rider_id:assignedRider,shop_lat:-26,shop_lng:28,lat:-26.0014,lng:28,restaurant_name:'Example kitchen',customer_name:'Example customer',address:'Example address',phone:'',notes:'Example instruction: check the drink.',items:[{name:'Sample meal',quantity:1,price:60}]})};}
 export const status=()=>stage;
-export function prepareDemo(){stage='finding_rider';assignedRider=null;nextClaimRaces=false;profile={id:'demo-rider',full_name:'Example rider',phone:'0700000000',vehicle_type:'Road',verification_status:'pending',is_online:false,status:'offline'}; signedIn();}
+export function prepareDemo(verification:'pending'|'suspended'='pending'){stage='finding_rider';assignedRider=null;nextClaimRaces=false;profile={id:'demo-rider',full_name:'Example rider',phone:'0700000000',vehicle_type:'Road',verification_status:verification,is_online:false,status:'offline'}; signedIn();}
 export function approveDemo(){if(profile)profile={...profile,verification_status:'approved'};}
 export function approveShop(){if(connection)connection={...connection,status:'approved'};}
 export function failOnce(){failNext=true;}

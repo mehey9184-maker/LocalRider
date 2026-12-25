@@ -1,10 +1,11 @@
 import {useEffect,useRef} from 'react';
 import {motion,useReducedMotion} from 'motion/react';
-import {CheckCircle2,Check,ArrowRight} from 'lucide-react';
+import {Check,ArrowRight} from 'lucide-react';
 import {riderOrderReference} from '../utils/riderOperations';
 import {DeliveryProgressSteps} from './DeliveryProgressSteps';
+import {ConfirmationTick} from './ConfirmationTick';
 
-export function DeliverySuccessReceipt({orderId,onDone}:{orderId:string;onDone:()=>void}){
+export function DeliverySuccessReceipt({orderId,onDone,onVisible}:{orderId:string;onDone:()=>void;onVisible:(id:string)=>void}){
  const ref=useRef<HTMLDialogElement>(null);
  const reduced=useReducedMotion();
  useEffect(()=>{
@@ -17,9 +18,7 @@ export function DeliverySuccessReceipt({orderId,onDone}:{orderId:string;onDone:(
   <div className="min-h-[100dvh] flex flex-col max-w-lg mx-auto px-5 py-6 sm:py-10" data-delivery-receipt>
    <header className="flex items-center justify-center gap-1 text-lg font-headline font-bold"><span className="text-rider-content">Local</span><span className="text-rider-action">Rider</span></header>
    <main className="flex-1 flex flex-col items-center justify-center text-center py-8 gap-5">
-    <motion.div initial={reduced?false:{opacity:0,scale:.78}} animate={{opacity:1,scale:1}} transition={{duration:reduced?0:.42,ease:'easeOut'}} className="size-24 sm:size-28 bg-rider-positive-bg rounded-full border border-rider-positive/40 flex items-center justify-center relative">
-     <CheckCircle2 size={58} strokeWidth={2.25} className="text-rider-positive" aria-hidden="true"/>
-    </motion.div>
+    <ConfirmationTick size={58} onVisible={()=>onVisible(orderId)} className="size-24 sm:size-28 bg-rider-positive-bg rounded-full border border-rider-positive/40 flex items-center justify-center relative text-rider-positive"/>
     <div className="space-y-2">
      <p className="text-xs font-bold text-rider-positive uppercase tracking-wider">Handover confirmed</p>
      <h1 id="delivery-receipt-title" className="text-3xl sm:text-4xl font-headline font-bold leading-tight">Delivery complete!</h1>

@@ -26,6 +26,7 @@ function Rehearsal(){
  return <><header data-rehearsal-controls className="relative z-[500] p-3 bg-zinc-950 border-b border-amber-500/40 text-zinc-100"><h1 className="text-base font-bold text-amber-300">LocalRider · isolated rehearsal</h1><p className="text-xs text-zinc-300 mb-2">Fictional data and illustrative streets. No real accounts, requests, GPS, payments or deliveries. Demo pairing: 001234 · demo PIN: 1234.</p><details open><summary className="text-sm font-semibold cursor-pointer">Simulated journey controls</summary><div className="flex flex-wrap gap-2 my-2">
  <button className={button} disabled={busy} onClick={()=>{prepareDemo();setResult('Pending rider · refresh verification');}}>Open demo account</button>
  <button className={button} disabled={busy} onClick={()=>{prepareDemo('suspended');setResult('Fictional suspended rider · account status');}}>Open suspended demo</button>
+ <button className={button} disabled={busy} onClick={()=>{prepareDemo('rejected');setResult('Fictional rejected rider · account status');}}>Open rejected demo</button>
  <button className={button} disabled={busy} onClick={()=>{approveDemo();void run(()=>getRiderProfile());}}>Approve demo rider</button>
  <button className={button} disabled={busy} onClick={()=>void run(()=>requestRiderConnection('001234'))}>Request shop</button>
  <button className={button} disabled={busy} onClick={()=>{approveShop();setResult('Demo shop approved');window.dispatchEvent(new Event('focus'));}}>Approve demo shop</button>

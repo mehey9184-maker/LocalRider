@@ -1,18 +1,19 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Clock, MapPin, RefreshCw, Store, ChevronDown, ChevronUp, ChevronRight, Bike, ShoppingBag, CreditCard, Loader2, Check, AlertCircle} from 'lucide-react';
+import {Clock, MapPin, RefreshCw, Store, ChevronDown, ChevronUp, ChevronRight, Bike, ShoppingBag, CreditCard, Loader2, AlertCircle} from 'lucide-react';
 import type { DeliveryOrder, ShopConnection, AppView } from '../types';
 import {feeLabel,merchantNameForOrder,readRiderRouteQuote,riderOrderReference} from '../utils/riderOperations';
 import {motion,AnimatePresence,useReducedMotion} from 'motion/react';
 import {riderClaimFailure,type RiderClaimOutcome} from '../utils/riderClaim';
 import {StatusBadge} from './StatusBadge';
 import {OrderCardSkeleton} from './ShimmerSkeleton';
+import {ConfirmationTick} from './ConfirmationTick';
 
 type Props={
  orders:DeliveryOrder[];connections:ShopConnection[];isOnline:boolean;
  offerReadState:'idle'|'loading'|'ready'|'unavailable';activeCount:number;now:number;
- onAccept:(id:string)=>Promise<RiderClaimOutcome>;onRefresh:()=>Promise<void>;setView:(v:AppView)=>void;
+ onAccept:(id:string)=>Promise<RiderClaimOutcome>;onClaimVisible:(id:string)=>void;onRefresh:()=>Promise<void>;setView:(v:AppView)=>void;
 }
-export function RiderOffers({orders,connections,isOnline,offerReadState,activeCount,now,onAccept,onRefresh,setView}:Props){
+export function RiderOffers({orders,connections,isOnline,offerReadState,activeCount,now,onAccept,onClaimVisible,onRefresh,setView}:Props){
  const [collapsed,setCollapsed]=useState<string[]>([]);
  const [selected,setSelected]=useState<string|null>(null);
  const [phase,setPhase]=useState<'review'|'checking'|'claimed'|'taken'|'refresh-required'>('review');
@@ -20,8 +21,9 @@ export function RiderOffers({orders,connections,isOnline,offerReadState,activeCo
  const [summary,setSummary]=useState('');
  const claimLock=useRef(false);
  const mounted=useRef(true);
+ const transitionTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const busy=phase==='checking'||phase==='claimed';
- useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;if(transitionTimer.current!==null)clearTimeout(transitionTimer.current);};},[]);
  const [refreshing,setRefreshing]=useState(false);
  const dialog=useRef<HTMLDialogElement>(null);
  const candidates=useMemo(()=>orders.filter(o=>o.delivery_status==='finding_rider'&&o.order_type==='delivery'&&!o.rider_id),[orders]);
@@ -46,9 +48,15 @@ export function RiderOffers({orders,connections,isOnline,offerReadState,activeCo
    await minimumPause;
    if(!mounted.current)return;
    setPhase('claimed');
-   await new Promise<void>(resolve=>setTimeout(resolve,1050));
-   if(mounted.current){setSelected(null);setView('move');}
+
   }else{setAnswer(outcome.message);setPhase(outcome.kind);claimLock.current=false;}
+ };
+ const claimVisible=()=>{
+  if(!selected||!mounted.current||transitionTimer.current!==null)return;
+  onClaimVisible(selected);
+  transitionTimer.current=setTimeout(()=>{
+   if(mounted.current){setSelected(null);setView('move');}
+  },750);
  };
  return <section className="max-w-2xl mx-auto pb-4 space-y-3" aria-label="Available delivery offers">
   <div className="flex items-center justify-between gap-3">
@@ -96,9 +104,7 @@ export function RiderOffers({orders,connections,isOnline,offerReadState,activeCo
    </motion.article>})}
   {selected&&<dialog ref={dialog} aria-labelledby="rider-offer-confirm" onCancel={e=>{e.preventDefault();closeReview();}} className="m-auto w-[min(92vw,390px)] rounded-3xl border border-rider-outline bg-rider-raised text-rider-content p-5 backdrop:bg-black/70">
     {phase==='claimed'?<div data-claim-success role="status" aria-live="polite" className="flex flex-col items-center text-center py-5 gap-3">
-      <motion.div initial={reduced?false:{opacity:0,scale:.8}} animate={{opacity:1,scale:1}} transition={{duration:reduced?0:.32,ease:'easeOut'}} className="size-20 rounded-full border-2 border-rider-positive bg-rider-positive-bg text-rider-positive flex items-center justify-center">
-       <Check size={48} strokeWidth={2} aria-hidden="true"/>
-      </motion.div>
+      <ConfirmationTick onVisible={claimVisible} className="size-20 rounded-full border-2 border-rider-positive bg-rider-positive-bg text-rider-positive flex items-center justify-center"/>
       <h2 id="rider-offer-confirm" className="text-xl font-bold">Order claimed</h2>
       <p className="text-sm text-rider-secondary">Opening your delivery…</p>
     </div>:<>

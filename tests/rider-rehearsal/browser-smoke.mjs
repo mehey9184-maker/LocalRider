@@ -6,6 +6,18 @@ const browser=await chromium.launch({...(Chromium?{executablePath:await Chromium
 for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Number)){
  const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block',reducedMotion:width===320?'reduce':'no-preference'});
  const page=await context.newPage(), external=[], errors=[];
+ await page.addInitScript(()=>{
+  window.__receiptAudio=[];
+  const native=OscillatorNode.prototype.start;
+  OscillatorNode.prototype.start=function(...args){
+   const claim=document.querySelector('[data-claim-success] [data-confirmation-tick]');
+   const delivery=document.querySelector('[data-delivery-receipt] [data-confirmation-tick]');
+   const tick=claim||delivery;
+   window.__receiptAudio.push({kind:claim?'claim':delivery?'delivery':'other',settled:tick?.getAttribute('data-tick-settled')==='true',opacity:tick?Number(getComputedStyle(tick).opacity):0});
+   return native.apply(this,args);
+  };
+ });
+
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',r=>{const u=r.request().url(); if(u.startsWith(origin+'/'))return r.continue();external.push(u);return r.abort();});
  await page.goto(origin+'/tests/rider-rehearsal.html',{waitUntil:'networkidle'});
@@ -133,14 +145,22 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
   await offer.waitFor({timeout:10000});
  }
  await page.locator('#accept-dispatch-btn-demo-order-01').click();
+ await page.evaluate(()=>{window.__receiptAudio.length=0;});
  await page.getByRole('button',{name:'Accept Order',exact:true}).click();
  const pendingClaim=page.getByRole('button',{name:'Checking availability',exact:true});await pendingClaim.waitFor();
  assert.equal(await pendingClaim.isEnabled(),false);
+ assert.deepEqual(await page.evaluate(()=>window.__receiptAudio),[]);
  await page.screenshot({path:`/tmp/rider-claim-checking-${width}.png`});
  const claimed=page.locator('[data-claim-success]');await claimed.waitFor();
  assert.match(await claimed.innerText(),/Order claimed/);
  assert.equal(await claimed.getByRole('button').count(),0);
  assert.equal(await claimed.locator('svg').count(),1);
+ await claimed.locator('[data-tick-settled="true"]').waitFor();
+ await page.waitForFunction(()=>window.__receiptAudio.some(event=>event.kind==='claim'));
+ const claimSounds=await page.evaluate(()=>window.__receiptAudio);
+ assert.equal(claimSounds.filter(event=>event.kind==='claim').length,1);
+ assert.ok(claimSounds.every(event=>event.kind==='claim'&&event.settled&&event.opacity>=.99));
+
  await page.screenshot({path:`/tmp/rider-claim-confirmed-${width}.png`});
  const returnCue=page.locator('#active-delivery-return');
  const workspace=page.locator('[data-active-map-workspace]');
@@ -277,12 +297,18 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await completeButton.click();await proof.waitFor();
  assert.equal(await proof.getByLabel('Customer order PIN').inputValue(),'');
  assert.equal(await proof.getByRole('button',{name:'Confirm delivery',exact:true}).isDisabled(),true);
+ await page.evaluate(()=>{window.__receiptAudio.length=0;});
  if(width===390){
   await proof.getByRole('button',{name:'SCAN QR',exact:true}).click();
   await proof.getByRole('button',{name:'Confirm with demo QR',exact:true}).click();
  }else {for(const n of ['1','2','3','4'])await proof.getByRole('button',{name:n,exact:true}).click();await proof.getByRole('button',{name:'Confirm delivery',exact:true}).click();}
  const receipt=page.getByRole('dialog',{name:'Delivery complete!',exact:true});await receipt.waitFor({timeout:10000});
  assert.match(await receipt.innerText(),/Handover confirmed/i);
+ await receipt.locator('[data-tick-settled="true"]').waitFor();
+ await page.waitForFunction(()=>window.__receiptAudio.some(event=>event.kind==='delivery'));
+ const deliverySounds=await page.evaluate(()=>window.__receiptAudio);
+ assert.ok(deliverySounds.length>0&&deliverySounds.every(event=>event.kind==='delivery'&&event.settled&&event.opacity>=.99));
+
  assert.match(await receipt.innerText(),/#R-01/);
  assert.equal(await receipt.locator('[data-delivery-step="3"]').getAttribute('data-step-state'),'complete');
  await page.screenshot({path:`/tmp/rider-delivery-receipt-${width}.png`});

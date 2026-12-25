@@ -214,8 +214,6 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
   const handleCompleteDelivery = async (orderId: string, deliveryProof: string): Promise<boolean> => {
     const confirmed = await onUpdateStatus(orderId, 'delivered', deliveryProof);
     if (!confirmed) return false;
-    if ('vibrate' in navigator) navigator.vibrate([150, 100, 150, 100, 200]);
-    audioSynth.playOrderDelivered();
     setArrivedAtMerchant(prev => ({ ...prev, [orderId]: false }));
     return true;
   };
@@ -1966,6 +1964,7 @@ export function App() {
     }
   }, [batteryLevel, batteryCharging, isEcoMode]);
   
+  const pendingClaimFeedback=useRef<{uid:string;orderId:string}|null>(null);
   const prevOrdersStatusRef = useRef<Record<string, string>>({});
 
   // --- Pickup Ready Notification System ---
@@ -1977,7 +1976,7 @@ export function App() {
       const currentStatus = order.status;
 
       // Trigger if status changes TO 'ready_for_pickup'
-      if (currentStatus === 'ready_for_pickup' && prevStatus !== 'ready_for_pickup') {
+      if (currentStatus === 'ready_for_pickup' && prevStatus !== 'ready_for_pickup' && pendingClaimFeedback.current?.orderId!==order.id) {
         const triggerAlert = async () => {
           try {
             const isMuted = localStorage.getItem('localeats_muted') === 'true';
@@ -2119,7 +2118,7 @@ export function App() {
       if (serverProfile.verification_status !== 'approved') {
         deliveryEpoch.current++;
         setConnections([]);setAvailableOrders([]);setActiveOrders([]);setHistory([]);
-        setOfferReadState('idle');setActiveReadState('idle');setHistoryReadState('idle');
+        setOfferReadState('idle');setActiveReadState('idle');setHistoryReadState('idle');pendingClaimFeedback.current=null;
       }
       setProfile(current => current?.current_latitude != null && current.current_longitude != null
         ? {
@@ -2405,7 +2404,7 @@ export function App() {
           setConnections([]);
           setAvailableOrders([]);
           setActiveOrders([]);
-          setHistory([]);setDeliveryReceipt(null);
+          setHistory([]);setDeliveryReceipt(null);pendingClaimFeedback.current=null;
                 setLoading(Boolean(firebaseUser));
         }
 
@@ -2431,7 +2430,7 @@ export function App() {
         setConnections([]);
         setAvailableOrders([]);
         setActiveOrders([]);
-        setHistory([]);setDeliveryReceipt(null);setActiveReadState('idle');setHistoryReadState('idle');
+        setHistory([]);setDeliveryReceipt(null);pendingClaimFeedback.current=null;setActiveReadState('idle');setHistoryReadState('idle');
             setLoading(false);
         clearTimeout(bootTimeout);
       });
@@ -2502,12 +2501,12 @@ export function App() {
   // Alert assignment sensing hook
   const prevActiveOrdersLengthRef = useRef(0);
   useEffect(() => {
-    if (activeOrders.length > prevActiveOrdersLengthRef.current && prevActiveOrdersLengthRef.current === 0) {
+    if (activeOrders.length > prevActiveOrdersLengthRef.current && prevActiveOrdersLengthRef.current === 0 && !activeOrders.some(order=>order.id===pendingClaimFeedback.current?.orderId)) {
       audioSynth.playOrderAssigned();
       if (view !== 'move') toast.info('Active order', { description: 'Open Orders to continue.', duration: 2500, id: 'rider-assigned' });
     }
     prevActiveOrdersLengthRef.current = activeOrders.length;
-  }, [activeOrders.length, view]);
+  }, [activeOrders, view]);
 
   // Push is intentionally not registered until a rider-scoped server device contract is ready.
   // Actions
@@ -2526,6 +2525,7 @@ export function App() {
 
 
     mutationPending.current=true;deliveryEpoch.current++;
+    if(status==='delivered')audioSynth.prepareFeedback();
     try {
     const mutationGeneration = readGate.current.generation();
     const toastId = toast.loading('Confirming delivery state with LocalEats…');
@@ -2652,7 +2652,7 @@ export function App() {
     if(!profile||!user||!availabilityConfirmed||!profile.is_online||profile.verification_status!=='approved'||availabilityPending.current)return rejected('Confirm your availability before accepting an order.');
     if(activeOrders.length>=2)return rejected('Complete an active delivery before accepting another.');
     if(!navigator.onLine)return rejected('Go online before accepting an order.');
-    claimPending.current=true;deliveryEpoch.current++;
+    claimPending.current=true;deliveryEpoch.current++;audioSynth.prepareFeedback();
     const generation=readGate.current.generation();
     try{
       const result=await claimDeliveryMission({order_id:orderId});
@@ -2665,15 +2665,26 @@ export function App() {
       }
       const confirmedOrder=riderOrderForView(result.data.order) as unknown as DeliveryOrder;
       // Adapter validates the exact ID and rider-assigned transition. The server, not this modal, owns assignment.
+      pendingClaimFeedback.current={uid:user.id,orderId:confirmedOrder.id};
       setAvailableOrders(current=>current.filter(order=>order.id!==orderId));
       setActiveOrders(current=>[...current.filter(order=>order.id!==orderId),confirmedOrder]);
       setActiveReadState('ready');
-      if('vibrate' in navigator)navigator.vibrate([100,50,100]);
       return {kind:'claimed'};
     }catch{
       if(currentSession(user.id,generation))setOfferReadState('unavailable');
       return riderClaimFailure(undefined);
     }finally{deliveryEpoch.current++;claimPending.current=false;}
+  };
+
+  const handleClaimVisible=(orderId:string)=>{
+    const pending=pendingClaimFeedback.current;
+    if(!pending||pending.uid!==firebaseUidRef.current||pending.orderId!==orderId||profileRef.current?.verification_status!=='approved')return;
+    pendingClaimFeedback.current=null;
+    if(!document.hidden)void audioSynth.playOrderAssigned(()=>!document.hidden&&pending.uid===firebaseUidRef.current&&Boolean(document.querySelector('[data-claim-success] [data-tick-settled="true"]')));
+  };
+  const handleDeliveryReceiptVisible=(orderId:string)=>{
+    if(deliveryReceipt?.orderId!==orderId||deliveryReceipt.uid!==firebaseUidRef.current||profileRef.current?.verification_status!=='approved'||document.hidden)return;
+    void audioSynth.playOrderDelivered(()=>!document.hidden&&deliveryReceipt.uid===firebaseUidRef.current&&Boolean(document.querySelector('[data-delivery-receipt] [data-tick-settled="true"]')));
   };
 
   const handlePair = async (code: string) => {
@@ -2758,7 +2769,7 @@ export function App() {
       "min-h-[100dvh] flex flex-col bg-rider-canvas text-rider-content font-body selection:bg-rider-action selection:text-black relative transition-all duration-[600ms] ease-in-out"
     )}>
       <Toaster position="top-center" theme="dark" richColors />
-      {deliveryReceipt&&deliveryReceipt.uid===user.id&&<DeliverySuccessReceipt orderId={deliveryReceipt.orderId} onDone={()=>{setDeliveryReceipt(null);setView(activeOrders.length>0?'move':'log');}}/>}
+      {deliveryReceipt&&deliveryReceipt.uid===user.id&&<DeliverySuccessReceipt orderId={deliveryReceipt.orderId} onVisible={handleDeliveryReceiptVisible} onDone={()=>{setDeliveryReceipt(null);setView(activeOrders.length>0?'move':'log');}}/>}
 
 
 
@@ -3004,7 +3015,7 @@ export function App() {
             )}
             {view === 'feed' && (
               <div className="space-y-6">
-                <RiderOffers orders={consoleState==='online' && offerReadState==='ready' ? visibleAvailableOrders : []} connections={connections} now={now} setView={setView} onAccept={handleOrderAccept} isOnline={consoleState==='online'} offerReadState={offerReadState} onRefresh={async()=>{await Promise.all([fetchConnectionsAndOrders(),fetchActiveOrdersAndHistory(false)]);}} activeCount={activeOrders.length}/>
+                <RiderOffers orders={consoleState==='online' && offerReadState==='ready' ? visibleAvailableOrders : []} connections={connections} now={now} setView={setView} onAccept={handleOrderAccept} onClaimVisible={handleClaimVisible} isOnline={consoleState==='online'} offerReadState={offerReadState} onRefresh={async()=>{await Promise.all([fetchConnectionsAndOrders(),fetchActiveOrdersAndHistory(false)]);}} activeCount={activeOrders.length}/>
               </div>
             )}
             {view === 'move' && (

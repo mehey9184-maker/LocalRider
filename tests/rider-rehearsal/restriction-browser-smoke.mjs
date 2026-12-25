@@ -3,15 +3,15 @@ const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const Chromium=process.env.CHROMIUM_MODULE?(await import(process.env.CHROMIUM_MODULE)).default:null;
 const origin=process.env.RIDER_PREVIEW_ORIGIN||'http://127.0.0.1:8765';
 const browser=await chromium.launch({...(Chromium?{executablePath:await Chromium.executablePath(),args:Chromium.args}:{}),headless:true});
-for(const width of [320,390,1440]){
+for(const width of [320,390,1440])for(const decision of ['suspended','rejected']){
  const context=await browser.newContext({viewport:{width,height:900},serviceWorkers:'block',reducedMotion:'reduce'});
  const page=await context.newPage();const external=[],errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',r=>{if(r.request().url().startsWith(origin+'/'))return r.continue();external.push(r.request().url());return r.abort();});
  await page.goto(origin+'/tests/rider-rehearsal.html');
- await page.getByRole('button',{name:'Open suspended demo',exact:true}).click();
+ await page.getByRole('button',{name:'Open '+decision+' demo',exact:true}).click();
  const status=page.locator('[data-restriction-tone="restricted"]');
- await status.getByRole('heading',{name:'Account suspended'}).waitFor();
+ await status.getByRole('heading',{name:decision==='suspended'?'Account suspended':'Approval not granted'}).waitFor();
  await page.locator('header[data-rehearsal-controls] details summary').click();
  assert.equal(await status.getByRole('heading',{name:'Reason for restriction'}).isVisible(),true);
  assert.match(await status.innerText(),/No reason has been provided/);
@@ -22,11 +22,11 @@ for(const width of [320,390,1440]){
  await page.evaluate(()=>{window.dispatchEvent(new Event('focus'));document.dispatchEvent(new Event('visibilitychange'));});
  await page.waitForTimeout(600);assert.deepEqual(await reads(),before);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
- await page.screenshot({path:`/tmp/rider-status/suspended-${width}.png`});
+ await page.screenshot({path:`/tmp/rider-sync/${decision}-${width}.png`});
  await status.getByRole('button',{name:'Check account status'}).click();await status.getByRole('button',{name:/Check again in/}).waitFor();
  assert.equal((await reads())['/profile'],before['/profile']+1);
  await status.getByRole('button',{name:'Sign out'}).click();await page.getByRole('heading',{name:'Welcome to LocalRider'}).waitFor();
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
- console.log('PASS',width,'restricted screen, truthful reason fallback, no order reads, manual check and signout');await context.close();
+ console.log('PASS',width,decision,'restricted screen, truthful reason fallback, no order reads, manual check and signout');await context.close();
 }
 await browser.close();

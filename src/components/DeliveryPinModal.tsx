@@ -15,7 +15,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
   onClose,
   onSubmit
 }) => {
-  const [pin, setPin] = useState(rehearsalDeliveryProof?.pin??'');
+  const [pin, setPin] = useState('');
   const [mode, setMode] = useState<'keypad' | 'qr'>('keypad');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -54,6 +54,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
   };
 
   const handleKeyPress = (num: string) => {
+    if(submittingRef.current)return;
     if (pin.length < 4) {
       setPin(prev => prev + num);
       setError('');
@@ -61,6 +62,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
   };
 
   const handleDelete = () => {
+    if(submittingRef.current)return;
     setPin(prev => prev.slice(0, -1));
     setError('');
   };
@@ -73,7 +75,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 pointer-events-auto">
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-rider-canvas/95 backdrop-blur-sm p-4 pointer-events-auto">
         <motion.div 
           role="dialog" aria-modal="true" aria-labelledby="delivery-proof-title"
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -99,7 +101,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
             {/* Mode Switcher */}
             <div className="flex bg-zinc-900 p-1 rounded-xl mb-6">
               <button
-                onClick={() => setMode('keypad')}
+                disabled={isSubmitting} onClick={() => setMode('keypad')}
                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-bold transition-all ${
                   mode === 'keypad' ? 'bg-[#f59e0b] text-black shadow-lg' : 'text-zinc-400 hover:text-white'
                 }`}
@@ -108,7 +110,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
                 KEYPAD
               </button>
               <button
-                onClick={() => setMode('qr')}
+                disabled={isSubmitting} onClick={() => setMode('qr')}
                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-bold transition-all ${
                   mode === 'qr' ? 'bg-[#f59e0b] text-black shadow-lg' : 'text-zinc-400 hover:text-white'
                 }`}
@@ -120,7 +122,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
 
             {mode === 'keypad' ? (
               <div className="flex flex-col items-center">
-                {rehearsalDeliveryProof&&<div className="w-full mb-3 rounded-xl border border-rider-action/40 bg-rider-warning-bg p-2.5 flex flex-wrap justify-between items-center gap-1.5 text-xs"><span className="font-semibold text-rider-warning">Demo PIN: {rehearsalDeliveryProof.pin}{pin===rehearsalDeliveryProof.pin?' · filled':''}</span><button type="button" disabled={isSubmitting} className="min-h-11 px-2 font-semibold underline text-rider-action" onClick={()=>{setPin(pin===rehearsalDeliveryProof.pin?'':rehearsalDeliveryProof.pin);setError('');}}>{pin===rehearsalDeliveryProof.pin?'Clear PIN':'Fill demo PIN'}</button></div>}
+                {rehearsalDeliveryProof&&<p className="w-full mb-3 text-center text-xs font-semibold text-rider-warning">Demo PIN: {rehearsalDeliveryProof.pin} · enter manually</p>}
 
                 {/* Hidden Input for Keyboard Support */}
                 <input
@@ -132,6 +134,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
                   pattern="[0-9]*"
                   maxLength={4}
                   value={pin}
+                  disabled={isSubmitting||retryLocked}
                   onChange={(e) => {
                     const val = e.target.value.replace(/[^0-9]/g, '');
                     if (val.length <= 4) {

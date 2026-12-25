@@ -90,6 +90,7 @@ import { canToggleRiderAvailability, getRiderVerificationView } from './utils/ri
 import { cn } from './lib/utils';
 import { BentoCard } from './components/BentoCard';
 import { DeliveryPinModal } from './components/DeliveryPinModal';
+import { RiderApprovalWaiting } from './components/RiderApprovalWaiting';
 
 import { RiderOffers } from './components/RiderOffers';
 import { RiderHistory } from './components/RiderHistory';
@@ -2115,6 +2116,11 @@ export function App() {
       const serverProfile = mapAccessProfile(authoritativeProfile);
       if (!navigator.onLine) return;
       setAvailabilityConfirmed(true);
+      if (serverProfile.verification_status !== 'approved') {
+        deliveryEpoch.current++;
+        setConnections([]);setAvailableOrders([]);setActiveOrders([]);setHistory([]);
+        setOfferReadState('idle');setActiveReadState('idle');setHistoryReadState('idle');
+      }
       setProfile(current => current?.current_latitude != null && current.current_longitude != null
         ? {
             ...serverProfile,
@@ -2156,13 +2162,13 @@ export function App() {
   const riderIsOnline = profile?.is_online;
   const riderVerification = profile?.verification_status;
   const fetchConnectionsAndOrders = useCallback(async () => {
-    if (!user || !navigator.onLine) return;
+    if (!user || riderVerification !== 'approved' || !navigator.onLine) return;
     const gate = readGate.current;
     const ticket = gate.begin('connections');
     if (!ticket) return;
     try {
       const connectionData = await getRiderConnections();
-      if (!gate.current(ticket)) return;
+      if (!gate.current(ticket) || profileRef.current?.verification_status !== 'approved') return;
       setConnections(connectionData as ShopConnection[]);
 
       if (!riderIsOnline || riderVerification !== 'approved') {
@@ -2213,7 +2219,7 @@ export function App() {
   }, [fetchConnectionsAndOrders, setAvailableOrders, setSimulatedOrders]);
 
   const fetchActiveOrdersAndHistory = useCallback(async (includeHistory = true) => {
-    if (!user || !navigator.onLine) return;
+    if (!user || riderVerification !== 'approved' || !navigator.onLine) return;
     const gate = readGate.current;
     const ticket = gate.begin('orders');
     if (!ticket) return;
@@ -2252,7 +2258,7 @@ export function App() {
     } catch (error) {
       if (gate.current(ticket)) { setActiveReadState('unavailable'); if (includeHistory) setHistoryReadState('unavailable'); console.warn('Authoritative rider delivery refresh failed:', getErrorMessage(error)); }
     } finally { gate.end(ticket); }
-  }, [user, setActiveOrders, setHistory]);
+  }, [user, riderVerification, setActiveOrders, setHistory]);
 
   // Granular Notifications Protocol
   useEffect(() => {
@@ -2449,7 +2455,7 @@ export function App() {
   // API-only read reconciliation. No hidden-page polling, raw table subscriptions
   // or automatic retries of mutations. Active orders remain readable on resume.
   useEffect(() => {
-    if (!user || isOffline) return;
+    if (!user || isOffline || (profileRef.current && profileRef.current.verification_status !== 'approved')) return;
     const timer = setTimeout(() => void fetchProfile(), 0);
     return () => clearTimeout(timer);
   }, [user, isOffline, fetchProfile]);
@@ -2467,7 +2473,7 @@ export function App() {
   }, [user, isOffline, fetchActiveOrdersAndHistory, view, warnAboutLegacyOrderQueue]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || riderVerification !== 'approved') return;
     let lastRefresh = Date.now();
     const reconcile = (force = false) => {
       if (document.hidden || !navigator.onLine) return;
@@ -2491,7 +2497,7 @@ export function App() {
       window.removeEventListener('online', wake);
       document.removeEventListener('visibilitychange', wake);
     };
-  }, [user, profile?.is_online, Boolean(activeOrders.length), view === 'log', fetchProfile, fetchConnectionsAndOrders, fetchActiveOrdersAndHistory]);
+  }, [user, riderVerification, profile?.is_online, Boolean(activeOrders.length), view === 'log', fetchProfile, fetchConnectionsAndOrders, fetchActiveOrdersAndHistory]);
 
   // Alert assignment sensing hook
   const prevActiveOrdersLengthRef = useRef(0);
@@ -2737,6 +2743,8 @@ export function App() {
 
     return <MainBootstrapSkeleton isHighContrastMode={isHighContrastMode} />;
   }
+
+  if (profile.verification_status !== 'approved') return <RiderApprovalWaiting status={profile.verification_status} online={!isOffline} confirmed={availabilityConfirmed} checking={verificationRefreshing} onCheck={refreshVerification} onSignOut={()=>{const app=getFirebaseApp();if(app)void firebaseSignOut(getAuth(app));}}/>;
 
   const consoleState = getRiderConsoleState({networkConnected:!isOffline,profileConfirmed:availabilityConfirmed,verification:profile.verification_status,isOnline:profile.is_online,updating:availabilityUpdating});
   const primaryView = getRiderPrimaryView(view);

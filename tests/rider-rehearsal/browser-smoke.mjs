@@ -23,8 +23,9 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await click('Approve demo rider');
  await page.locator('header details summary').click();
  // Current real app UI should re-read profile and show approved offline state.
- const refresh=page.getByRole('button',{name:'Refresh status',exact:true}).first();
- if(await refresh.isVisible()) await refresh.click();
+ const refresh=page.getByRole('button',{name:'Check approval status',exact:true}).first();
+ await refresh.click();
+ const approvalGuide=page.getByRole('button',{name:'Skip tour',exact:true});await approvalGuide.waitFor();await approvalGuide.click();await approvalGuide.waitFor({state:'detached'});
  await page.locator('main [data-rider-state="offline"]').waitFor({timeout:10000});
  assert.equal(await page.locator('main [data-map-state="placeholder"]').count(),1);
  const photo=page.locator('[data-home-photo] img');await photo.waitFor();
@@ -252,10 +253,10 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  const proof=page.getByRole('dialog',{name:'Confirm drop-off',exact:true});await proof.waitFor();
  assert.match(await proof.innerText(),/order PIN/);
  assert.equal(await proof.getByRole('button',{name:'SCAN QR',exact:true}).isVisible(),true);
- assert.match(await proof.innerText(),/Demo PIN: 1234 · filled/);
- assert.equal(await proof.getByLabel('Customer order PIN').inputValue(),'1234');
+ assert.match(await proof.innerText(),/Demo PIN: 1234 · enter manually/);
+ assert.equal(await proof.getByLabel('Customer order PIN').inputValue(),'');
+ assert.equal(await proof.getByRole('button',{name:'Confirm delivery',exact:true}).isDisabled(),true);
  await page.screenshot({path:`/tmp/rider-demo-pin-${width}.png`});
- await proof.getByRole('button',{name:'Clear PIN',exact:true}).click();
  for(const n of ['0','0','0','0'])await proof.getByRole('button',{name:n,exact:true}).click();
  await proof.getByRole('button',{name:'Confirm delivery',exact:true}).click();
  await proof.getByText('The server did not confirm this delivery. Check the code and try again.',{exact:true}).waitFor();
@@ -272,11 +273,12 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  if(await refreshDelivery.isVisible())await refreshDelivery.click();
  await completeButton.waitFor();
  await completeButton.click();await proof.waitFor();
- assert.equal(await proof.getByLabel('Customer order PIN').inputValue(),'1234');
+ assert.equal(await proof.getByLabel('Customer order PIN').inputValue(),'');
+ assert.equal(await proof.getByRole('button',{name:'Confirm delivery',exact:true}).isDisabled(),true);
  if(width===390){
   await proof.getByRole('button',{name:'SCAN QR',exact:true}).click();
   await proof.getByRole('button',{name:'Confirm with demo QR',exact:true}).click();
- }else await proof.getByRole('button',{name:'Confirm delivery',exact:true}).click();
+ }else {for(const n of ['1','2','3','4'])await proof.getByRole('button',{name:n,exact:true}).click();await proof.getByRole('button',{name:'Confirm delivery',exact:true}).click();}
  const receipt=page.getByRole('dialog',{name:'Delivery complete!',exact:true});await receipt.waitFor({timeout:10000});
  assert.match(await receipt.innerText(),/Handover confirmed/i);
  assert.match(await receipt.innerText(),/#R-01/);

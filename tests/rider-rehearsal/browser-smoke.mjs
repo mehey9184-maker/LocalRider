@@ -243,7 +243,7 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await startDelivery.click();
  await sheet.getByRole('button',{name:'Delivery started',exact:true}).waitFor();
  // Handover does not depend on proximity to customer. Rider remains at the fictional shop.
- const completeButton=sheet.getByRole('button',{name:'Confirm delivery',exact:true});
+ const completeButton=sheet.getByRole('button',{name:'Drop off',exact:true});
  await completeButton.waitFor({timeout:10000});
  const gps=await page.evaluate(()=>new Promise(resolve=>navigator.geolocation.getCurrentPosition(p=>resolve({latitude:p.coords.latitude,longitude:p.coords.longitude}))));
  assert.equal(gps.latitude,-26);
@@ -252,6 +252,10 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  const proof=page.getByRole('dialog',{name:'Confirm drop-off',exact:true});await proof.waitFor();
  assert.match(await proof.innerText(),/order PIN/);
  assert.equal(await proof.getByRole('button',{name:'SCAN QR',exact:true}).isVisible(),true);
+ assert.match(await proof.innerText(),/Demo PIN: 1234 · filled/);
+ assert.equal(await proof.getByLabel('Customer order PIN').inputValue(),'1234');
+ await page.screenshot({path:`/tmp/rider-demo-pin-${width}.png`});
+ await proof.getByRole('button',{name:'Clear PIN',exact:true}).click();
  for(const n of ['0','0','0','0'])await proof.getByRole('button',{name:n,exact:true}).click();
  await proof.getByRole('button',{name:'Confirm delivery',exact:true}).click();
  await proof.getByText('The server did not confirm this delivery. Check the code and try again.',{exact:true}).waitFor();
@@ -268,12 +272,19 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  if(await refreshDelivery.isVisible())await refreshDelivery.click();
  await completeButton.waitFor();
  await completeButton.click();await proof.waitFor();
- for(const n of ['1','2','3','4'])await proof.getByRole('button',{name:n,exact:true}).click();
- await proof.getByRole('button',{name:'Confirm delivery',exact:true}).click();
- await workspace.waitFor({state:'detached',timeout:10000});
- await page.waitForTimeout(500);
- await page.getByRole('button',{name:'View available orders',exact:true}).click();
- await page.locator('#orders-log-tab').click();
+ assert.equal(await proof.getByLabel('Customer order PIN').inputValue(),'1234');
+ if(width===390){
+  await proof.getByRole('button',{name:'SCAN QR',exact:true}).click();
+  await proof.getByRole('button',{name:'Confirm with demo QR',exact:true}).click();
+ }else await proof.getByRole('button',{name:'Confirm delivery',exact:true}).click();
+ const receipt=page.getByRole('dialog',{name:'Delivery complete!',exact:true});await receipt.waitFor({timeout:10000});
+ assert.match(await receipt.innerText(),/Handover confirmed/i);
+ assert.match(await receipt.innerText(),/#R-01/);
+ assert.equal(await receipt.locator('[data-delivery-step="3"]').getAttribute('data-step-state'),'complete');
+ await page.screenshot({path:`/tmp/rider-delivery-receipt-${width}.png`});
+ await receipt.getByRole('button',{name:'Done',exact:true}).click();
+ await receipt.waitFor({state:'detached'});
+ await page.locator('#orders-log-tab[aria-pressed="true"]').waitFor({timeout:10000});
  await page.getByText('R15.00',{exact:true}).first().waitFor({timeout:10000});
  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1);
  await page.screenshot({path:`/tmp/rider-rehearsal-${width}.png`,fullPage:false});

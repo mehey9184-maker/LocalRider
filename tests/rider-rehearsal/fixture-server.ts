@@ -62,6 +62,6 @@ export async function fixtureFetch(input: RequestInfo|URL,init?:RequestInit) {
   }
   if(!transition||method!=='POST'||stage!==transition[0])return error('INVALID_ORDER_TRANSITION','Cannot skip this stage');
   if(assignedRider!=='demo-rider')return error('ORDER_NOT_FOUND','Not assigned',404);
-  if(action==='delivered'&&data.delivery_pin!=='1234')return error('INVALID_DELIVERY_CONFIRMATION','Incorrect demo PIN');
+  if(action==='delivered'&&data.delivery_pin!=='1234'&&data.delivery_pin!=='le_'+'a'.repeat(64))return error('INVALID_DELIVERY_CONFIRMATION','Incorrect demo PIN');
   stage=transition[1];return reply({success:true,order:order()});
 }

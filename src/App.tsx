@@ -77,12 +77,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Toaster, toast } from 'sonner';
 import { createRiderReadGate, acceptLocalPosition, shouldWatchRider, shouldRefreshRider, type LocalRiderPosition, riderOrderForView } from './utils/riderRuntimePolicy';
 import {
-  createUserWithEmailAndPassword,
   getAuth,
-  GoogleAuthProvider,
   onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signInWithPopup,
   signOut as firebaseSignOut,
   type User as FirebaseUser,
 } from 'firebase/auth';
@@ -99,6 +95,7 @@ import { RiderOffers } from './components/RiderOffers';
 import { RiderHistory } from './components/RiderHistory';
 import {riderClaimFailure,type RiderClaimOutcome} from './utils/riderClaim';
 import {arrivalProximity,protectedActionCooldownMs} from './utils/riderArrival';
+import { DeliverySuccessReceipt } from './components/DeliverySuccessReceipt';
 import { DeliveryProgressSteps } from './components/DeliveryProgressSteps';
 import { RiderDeliveryDetails } from './components/RiderDeliveryDetails';
 import { riderFeeSummary, mustClearRiderReads, merchantNameForOrder, ledgerOrderForView } from './utils/riderOperations';
@@ -119,7 +116,7 @@ import { ProfileOnboarding } from './components/ProfileOnboarding';
 import { RiderInteractiveTour } from './components/RiderInteractiveTour';
 import { OrderChatModal } from './components/OrderChatModal';
 import { audioSynth } from './lib/audioSynth';
-import { PhoneInput } from './components/PhoneInput';
+import { AuthView, ProfileCompletionView } from './components/RiderEntry';
 
 import {
   claimDeliveryMission,
@@ -169,260 +166,6 @@ const mapAccessProfile = (profile: RiderAccessProfile): RiderProfile => ({
   verification_status: profile.verification_status,
 });
 
-const AuthView = () => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [vehicleType, setVehicleType] = useState<UserVehicle>('Road');
-  const [loading, setLoading] = useState(false);
-  const [isSignUp, setIsSignUp] = useState(false);
-
-  const handleAuth = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    try {
-      const app = getFirebaseApp();
-      if (!app) throw new Error('Firebase authentication is unavailable.');
-      const auth = getAuth(app);
-      if (isSignUp) {
-        if (!fullName.trim() || !phone.trim()) throw new Error('Enter your full name and phone number.');
-        await createUserWithEmailAndPassword(auth, email.trim(), password);
-        try {
-          await saveRiderProfile({ full_name: fullName.trim(), phone: phone.trim(), vehicle_type: vehicleType });
-          toast.success('Account and rider profile created successfully.');
-        } catch (profileError) {
-          toast.error(profileError instanceof Error ? profileError.message : 'Account created. Complete your rider profile to continue.');
-        }
-      } else {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
-        toast.success('Logged in successfully!');
-      }
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Authentication failed.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const signInWithGoogle = async () => {
-    setLoading(true);
-    try {
-      const app = getFirebaseApp();
-      if (!app) throw new Error('Firebase authentication is unavailable.');
-      await signInWithPopup(getAuth(app), new GoogleAuthProvider());
-      toast.success('Logged in with Google.');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Google sign-in failed.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="min-h-screen bg-rider-canvas flex flex-col items-center justify-center p-6 text-rider-content font-body relative overflow-hidden">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-zinc-900/40 via-black to-black" />
-      
-      {/* Dynamic Background Grid Pattern */}
-      <div className="absolute inset-0 opacity-[0.03] bg-[linear-gradient(to_right,#808080_1px,transparent_1px),linear-gradient(to_bottom,#808080_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none" />
-
-      {/* STANDARD RIDER AUTHENTICATION FORM (SINGLE ACCOUNT BOUND) */}
-      <motion.div 
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-          className="w-full max-w-xl relative z-10"
-        >
-          <div className="text-center mb-8 relative">
-            <div className="inline-flex p-4 bg-rider-raised rounded-3xl border border-rider-outline mb-6 neon-glow">
-              <Bike className="w-10 h-10 text-rider-action" />
-            </div>
-            <h1 className="text-3xl font-headline font-black tracking-tighter italic uppercase leading-none font-sans">
-              Local<span className="text-rider-action">Eats</span><br/>
-              <span className="text-lg opacity-50 tracking-wide lowercase italic font-light">{isSignUp ? 'Create your rider account' : 'Rider sign in'}</span>
-            </h1>
-          </div>
-
-          <BentoCard className="border-rider-outline/50 p-6">
-            <form onSubmit={handleAuth} className="space-y-4">
-              {isSignUp && (
-                <motion.div 
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4"
-                >
-                  <div className="md:col-span-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-rider-action ml-1">Your Full Name</label>
-                    <input 
-                      type="text" 
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      className="w-full mt-1 bg-rider-raised border border-rider-outline rounded-xl px-4 py-3 text-sm focus:border-rider-action outline-none transition-all"
-                      placeholder="e.g. John Doe"
-                      required={isSignUp}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-black uppercase tracking-widest text-rider-action ml-1">Your Phone Number</label>
-                    <PhoneInput 
-                      value={phone}
-                      onChange={(val) => setPhone(val)}
-                      className="w-full mt-1 bg-rider-raised border border-rider-outline rounded-xl px-4 py-3 text-sm focus:border-rider-action outline-none transition-all font-mono"
-                      placeholder="e.g. +27 83 456 7890"
-                      required={isSignUp}
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-black uppercase tracking-widest text-rider-action ml-1">Select Your Bicycle / Vehicle</label>
-                    <select 
-                      value={vehicleType}
-                      onChange={(e) => setVehicleType(e.target.value as UserVehicle)}
-                      className="w-full mt-1 bg-rider-raised border border-rider-outline rounded-xl px-4 py-3 text-sm focus:border-rider-action outline-none transition-all appearance-none text-rider-action font-bold"
-                    >
-                      <option value="Road">Road Bike</option>
-                      <option value="MTB">Mountain Bike</option>
-                      <option value="E-Bike">Electric/E-Bike</option>
-                      <option value="Motor">Motorbike</option>
-                    </select>
-                  </div>
-                </motion.div>
-              )}
-
-              <div>
-                <label className="text-[10px] font-black uppercase tracking-widest text-rider-action ml-1">Your Email Address</label>
-                <input 
-                  type="email" 
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full mt-1 bg-rider-raised border border-rider-outline rounded-xl px-4 py-3 text-sm focus:border-rider-action outline-none transition-all"
-                  placeholder="e.g. rider@example.com"
-                  required
-                />
-              </div>
-              <div>
-                <label className="text-[10px] font-black uppercase tracking-widest text-rider-action ml-1">Your Password</label>
-                <input 
-                  type="password" 
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full mt-1 bg-rider-raised border border-rider-outline rounded-xl px-4 py-3 text-sm focus:border-rider-action outline-none transition-all"
-                  placeholder="••••••••"
-                  required
-                />
-              </div>
-
-              <button 
-                type="submit" 
-                disabled={loading}
-                className={cn(
-                  "w-full py-4 bg-rider-action text-black font-black uppercase italic tracking-widest rounded-xl transition-all active:scale-95 shadow-[0_0_20px_rgba(245,158,11,0.2)] mt-4 cursor-pointer hover:bg-rider-action-hover font-sans",
-                  loading && "opacity-50"
-                )}
-              >
-                {loading ? 'Please wait...' : isSignUp ? 'Create Account & Log In' : 'Log In & Start Delivering'}
-              </button>
-              {!isSignUp && (
-                <p className="mt-4 text-[10px] text-rider-muted text-center uppercase tracking-normal">
-                  Enter your details to sign in and trace your drops.
-                </p>
-              )}
-            </form>
-
-            <div className="relative my-8">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-rider-outline"></div>
-              </div>
-              <div className="relative flex justify-center text-[10px] uppercase font-black tracking-widest">
-                <span className="bg-rider-surface px-4 text-rider-muted">Quick Options</span>
-              </div>
-            </div>
-
-            <button 
-              type="button"
-              onClick={signInWithGoogle}
-              className="w-full py-4 bg-rider-raised border border-rider-outline text-rider-content font-black uppercase italic tracking-widest rounded-xl flex items-center justify-center gap-3 active:scale-95 transition-all mb-3 cursor-pointer hover:bg-rider-hover hover:text-white font-sans"
-            >
-              <Globe className="w-5 h-5 text-rider-action" />
-              Sign In with Google
-            </button>
-
-            <button 
-              type="button"
-              onClick={() => setIsSignUp(!isSignUp)}
-              className="w-full mt-6 text-[10px] font-bold text-rider-muted uppercase tracking-widest hover:text-white transition-colors cursor-pointer"
-            >
-              {isSignUp ? 'Already have an account? Log in here' : 'New rider? Create an account here'}
-            </button>
-          </BentoCard>
-        </motion.div>
-    </div>
-  );
-};
-
-// --- Main App Views ---
-
-// --- Dashboard Component ---
-
-
-const ProfileCompletionView = ({
-  user,
-  onSaved,
-}: {
-  user: User;
-  onSaved: (profile: RiderAccessProfile) => void;
-}) => {
-  const [fullName, setFullName] = useState(user.user_metadata?.full_name || user.user_metadata?.name || '');
-  const [phone, setPhone] = useState(user.user_metadata?.phone || '');
-  const [vehicleType, setVehicleType] = useState<UserVehicle>('Road');
-  const [saving, setSaving] = useState(false);
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!fullName.trim() || !phone.trim()) {
-      toast.error('Enter your full name and phone number.');
-      return;
-    }
-    setSaving(true);
-    try {
-      const saved = await saveRiderProfile({
-        full_name: fullName.trim(),
-        phone: phone.trim(),
-        vehicle_type: vehicleType,
-      });
-      onSaved(saved);
-      toast.success('Rider profile saved.');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to save your rider profile.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="min-h-screen bg-black text-white flex items-center justify-center p-6">
-      <form onSubmit={submit} className="w-full max-w-md rounded-3xl border border-rider-outline bg-rider-surface p-6 space-y-5">
-        <div>
-          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-rider-action">Profile required</p>
-          <h1 className="mt-2 text-2xl font-black uppercase italic">Complete your rider profile</h1>
-          <p className="mt-2 text-xs text-rider-secondary">Your Firebase account is signed in. Complete these details before using rider operations.</p>
-        </div>
-        <label className="block text-xs font-bold text-rider-secondary">Full name
-          <input value={fullName} onChange={(event) => setFullName(event.target.value)} required className="mt-2 w-full rounded-xl border border-rider-outline bg-black px-4 py-3 text-sm outline-none focus:border-rider-action" />
-        </label>
-        <label className="block text-xs font-bold text-rider-secondary">Phone number
-          <input value={phone} onChange={(event) => setPhone(event.target.value)} required className="mt-2 w-full rounded-xl border border-rider-outline bg-black px-4 py-3 text-sm outline-none focus:border-rider-action" />
-        </label>
-        <label className="block text-xs font-bold text-rider-secondary">Vehicle type
-          <select value={vehicleType} onChange={(event) => setVehicleType(event.target.value as UserVehicle)} className="mt-2 w-full rounded-xl border border-rider-outline bg-black px-4 py-3 text-sm outline-none focus:border-rider-action">
-            <option value="Road">Road</option><option value="MTB">MTB</option><option value="E-Bike">E-Bike</option><option value="Motor">Motor</option>
-          </select>
-        </label>
-        <button type="submit" disabled={saving} className="w-full rounded-xl bg-rider-action py-3 text-sm font-black uppercase text-black disabled:opacity-50">{saving ? 'Saving…' : 'Save rider profile'}</button>
-        <button type="button" onClick={() => { const app = getFirebaseApp(); if (app) void firebaseSignOut(getAuth(app)); }} className="w-full py-2 text-xs font-bold text-rider-secondary">Sign out</button>
-      </form>
-    </div>
-  );
-};
-
 const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, profile, isHighContrastMode, riderFix, gpsNow, readState, onRefresh, onCheckPosition }: {
   orders: DeliveryOrder[], 
   onUpdateStatus: (id: string, status: DeliveryStatus, deliveryProof?: string) => Promise<boolean>;
@@ -462,7 +205,6 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
     setSheetOpen(false);
     requestAnimationFrame(() => document.getElementById('active-delivery-dock')?.focus());
   };
-  const [showSuccessOverlay, setShowSuccessOverlay] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [arrivedAtMerchant, setArrivedAtMerchant] = useState<Record<string, boolean>>({});
 
@@ -472,12 +214,8 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
     const confirmed = await onUpdateStatus(orderId, 'delivered', deliveryProof);
     if (!confirmed) return false;
     if ('vibrate' in navigator) navigator.vibrate([150, 100, 150, 100, 200]);
-    setShowSuccessOverlay(true);
     audioSynth.playOrderDelivered();
-    setTimeout(() => {
-      setShowSuccessOverlay(false);
-      setArrivedAtMerchant(prev => ({ ...prev, [orderId]: false }));
-    }, 3000);
+    setArrivedAtMerchant(prev => ({ ...prev, [orderId]: false }));
     return true;
   };
 
@@ -492,7 +230,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
   const arrivalLabel='Arrived at shop';
   const arrivalDestination='shop';
   const currentFeedback=actionFeedback?.orderId===currentOrder?.id?actionFeedback:null;
-  const activeActionLabel=currentFeedback?.label??(needsArrival?arrivalLabel:!isPickedUp?'Confirm pickup':currentOrder?.delivery_status==='picked_up'?'Start delivery':'Confirm delivery');
+  const activeActionLabel=currentFeedback?.label??(needsArrival?arrivalLabel:!isPickedUp?'Confirm pickup':currentOrder?.delivery_status==='picked_up'?'Start delivery':'Drop off');
 
   const buildNavigationUrl = (originLat: number, originLng: number, destLat: number, destLng: number, vehicleType: string) => {
     let travelMode = 'driving';
@@ -559,7 +297,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
           return confirmed;
         }}
       />
-      <AnimatePresence>{showSuccessOverlay&&<motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} role="status" className="absolute inset-0 z-[100] bg-black/95 flex flex-col gap-3 items-center justify-center text-center pointer-events-auto"><CheckCircle className="w-14 h-14 text-rider-positive" aria-hidden="true"/><h2 className="text-2xl font-bold text-white">Delivery confirmed</h2><p className="text-sm text-rider-secondary">Your handover was confirmed by the server.</p></motion.div>}</AnimatePresence>
+
       {chatOpen&&<OrderChatModal key={currentOrder.id} order={currentOrder} isOpen={true} onClose={()=>setChatOpen(false)} currentRiderId={profile?.id} currentRiderName={profile?.name}/>}
       {/* One local navigation map; no automatic provider iframe. */}
       <div className="absolute inset-0 z-0 bg-rider-raised">
@@ -631,7 +369,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
           <DeliveryProgressSteps status={currentOrder.delivery_status} stale={readState!=='ready'}/>
           <button type="button" onClick={()=>setChatOpen(true)} aria-label="Order chat" className="min-h-11 rounded-2xl bg-rider-raised border border-rider-outline px-3 flex items-center gap-2 text-sm font-semibold"><MessageSquare size={20} className="text-rider-action" aria-hidden="true"/> <span className="flex-1 text-left">Chat</span><span className="text-xs text-rider-secondary">3 participants</span><ChevronRight size={17} aria-hidden="true"/></button>
           <RiderDeliveryDetails key={currentOrder.id} order={currentOrder} pickedUp={isPickedUp}/>
-          {currentOrder.delivery_status==='delivering'&&<p className="text-xs text-rider-secondary">Customer PIN or QR confirms handover. GPS is for navigation only.</p>}
+          {currentOrder.delivery_status==='delivering'&&<p className="text-xs text-rider-secondary">Drop off opens the customer PIN or QR confirmation.</p>}
           {isPickedUp&&onShowTracking&&<button type="button" className="min-h-11 text-sm text-rider-secondary underline" onClick={()=>onShowTracking(currentOrder.id)}>View tracking details</button>}
           <div className="sticky bottom-0 bg-rider-surface pt-2 space-y-2">
             {needsArrival&&!currentFeedback&&<div className="rounded-xl bg-rider-raised border border-rider-outline p-3">
@@ -2288,6 +2026,7 @@ export function App() {
   }, [activeOrders]);
 
   const [history, setHistory] = useState<DeliveryOrder[]>([]);
+  const [deliveryReceipt,setDeliveryReceipt]=useState<{orderId:string;uid:string}|null>(null);
   const [activeReadState,setActiveReadState]=useState<'idle'|'ready'|'unavailable'>('idle');
   const [historyReadState,setHistoryReadState]=useState<'idle'|'ready'|'unavailable'>('idle');
   const claimPending=useRef(false);
@@ -2645,7 +2384,7 @@ export function App() {
         firebaseUidRef.current = nextFirebaseUid;
 
         if (identityChanged) {
-          readGate.current.reset();
+          readGate.current.reset();setView('dash');
           availabilityPending.current = null;
           setAvailabilityUpdating(false);
           setAvailabilityConfirmed(false);
@@ -2660,7 +2399,7 @@ export function App() {
           setConnections([]);
           setAvailableOrders([]);
           setActiveOrders([]);
-          setHistory([]);
+          setHistory([]);setDeliveryReceipt(null);
                 setLoading(Boolean(firebaseUser));
         }
 
@@ -2671,7 +2410,7 @@ export function App() {
         clearTimeout(bootTimeout);
       }, () => {
         firebaseUidRef.current = null;
-        readGate.current.reset();
+        readGate.current.reset();setView('dash');
         availabilityPending.current = null;
         setAvailabilityUpdating(false);
         setAvailabilityConfirmed(false);
@@ -2686,7 +2425,7 @@ export function App() {
         setConnections([]);
         setAvailableOrders([]);
         setActiveOrders([]);
-        setHistory([]);setActiveReadState('idle');setHistoryReadState('idle');
+        setHistory([]);setDeliveryReceipt(null);setActiveReadState('idle');setHistoryReadState('idle');
             setLoading(false);
         clearTimeout(bootTimeout);
       });
@@ -2812,6 +2551,7 @@ export function App() {
     if (status === 'delivered') {
       setActiveOrders(prev => prev.filter(order => order.id !== orderId));
       setHistory(prev => [ledgerOrderForView(confirmedOrder as unknown as Record<string,unknown>) as unknown as DeliveryOrder, ...prev.filter(order => order.id !== orderId)]);
+      setDeliveryReceipt({orderId:confirmedOrder.id,uid:user.id});
       const earnings = 'earnings_awarded' in (result.data ?? {})
         ? Number((result.data as { earnings_awarded?: number }).earnings_awarded ?? 0)
         : 0;
@@ -2895,8 +2635,7 @@ export function App() {
     if (onboardingMode === 'onboarding') {
       localStorage.setItem('localeats_onboarding_seen', 'true');
       setProfile(prev => prev ? { ...prev, onboarding_complete: true } : null);
-      addBootLog('SYS_READY: OPERATOR_CERTIFIED');
-      setShowRiderTour(true);
+      setView('dash');
     }
     setShowOnboarding(false);
   };
@@ -3011,6 +2750,7 @@ export function App() {
       "min-h-[100dvh] flex flex-col bg-rider-canvas text-rider-content font-body selection:bg-rider-action selection:text-black relative transition-all duration-[600ms] ease-in-out"
     )}>
       <Toaster position="top-center" theme="dark" richColors />
+      {deliveryReceipt&&deliveryReceipt.uid===user.id&&<DeliverySuccessReceipt orderId={deliveryReceipt.orderId} onDone={()=>{setDeliveryReceipt(null);setView(activeOrders.length>0?'move':'log');}}/>}
 
 
 

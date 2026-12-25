@@ -42,9 +42,54 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  assert.equal(await page.locator('main [data-map-state="placeholder"]').count(),1);
  const photo=page.locator('[data-home-photo] img');await photo.waitFor();
  await page.waitForFunction(()=>document.querySelector('[data-home-photo] img')?.naturalWidth>0);
+ // Pairing now uses the real rider form, not a direct fixture operation.
+ await page.locator('#nav-hub').click();
+ if(width===390){
+  const plate=page.getByLabel('Number plate (optional)'),details=page.getByLabel('Vehicle details (optional)');
+  await plate.waitFor();
+  await plate.fill('A'.repeat(21));
+  await page.getByRole('button',{name:'Save device notes'}).click();
+  assert.equal(await plate.getAttribute('aria-invalid'),'true');
+  await plate.fill('TEST 123');
+  await details.fill('Example bicycle');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('localeats_plate_demo-rider')),null);
+  await page.getByRole('button',{name:'Save device notes'}).click();
+  await page.getByText('Vehicle notes saved on this device',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('localeats_plate_demo-rider')),'TEST 123');
+  assert.equal(await page.getByRole('button',{name:/Update Profile Photo/i}).count(),0);
+ }
+ await page.getByRole('button',{name:'identity',exact:true}).click();
+ await page.getByRole('button',{name:'Link Preferred Shop',exact:true}).click();
+ const code=page.getByLabel('Six-digit pairing code');
+ await code.waitFor();
+ const countWrites=()=>page.evaluate(()=>window.__riderFixtureMutationCounts['/connections/request']??0);
+ const pairBefore=await countWrites();
+ await code.fill('FH6JJA');
+ await page.getByRole('button',{name:'Request',exact:true}).click();
+ assert.equal(await code.getAttribute('aria-invalid'),'true');assert.equal(await code.evaluate(el=>document.activeElement===el),true);assert.equal(await countWrites(),pairBefore);
+ await page.screenshot({path:`/tmp/rider-refine/pair-invalid-${width}.png`});
+ if(width===390){
+  await page.getByRole('button',{name:/Tap to Scan/i}).click();
+  const scanner=page.getByRole('dialog',{name:'Scan shop QR'});
+  await scanner.waitFor();
+  const manual=scanner.getByRole('button',{name:'Enter code manually'});
+  if(await manual.isVisible())await manual.click();
+  const fallback=scanner.getByLabel('Six-digit pairing code');await fallback.waitFor();
+  await fallback.fill('FH6JJA');await scanner.getByRole('button',{name:'Submit pairing code'}).click();
+  assert.equal(await fallback.getAttribute('aria-invalid'),'true');assert.equal(await countWrites(),pairBefore);
+  await page.screenshot({path:'/tmp/rider-refine/qr-invalid-390.png'});
+  await scanner.getByRole('button',{name:'Close shop scanner'}).click();
+ }
+
+ await code.fill('001234');assert.equal(await code.getAttribute('aria-invalid'),'false');
+ const request=page.getByRole('button',{name:'Request',exact:true});
+ await request.evaluate(el=>{el.click();el.click();});
+ await page.locator('#nav-hub[aria-current="page"]').waitFor();
+ assert.equal(await countWrites(),pairBefore+1);
  await page.locator('header details summary').click();
- await click('Request shop'); await click('Approve demo shop');
+ await click('Approve demo shop');
  await page.locator('header details summary').click();
+ await page.locator('#nav-dash').click();
  // The actual availability button confirms the state via the real adapter and in-memory server.
  await page.locator('#dash-online-btn').click();
  await page.locator('main [data-rider-state="online"]').waitFor({timeout:10000});
@@ -167,6 +212,9 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await workspace.waitFor({timeout:10000});
  const dock=page.locator('#active-delivery-dock');
  await dock.waitFor();
+ const nudge=await dock.locator('.active-order-pulse').evaluate(el=>getComputedStyle(el).animationName);
+ assert.equal(nudge,width===320?'none':'rider-active-nudge');
+
  const sheet=page.locator('#active-delivery-sheet');
  assert.equal(await sheet.count(),0);
  assert.equal(await workspace.locator('.rider-map-user-marker').count(),1);
@@ -281,13 +329,27 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await page.screenshot({path:`/tmp/rider-demo-pin-${width}.png`});
  for(const n of ['0','0','0','0'])await proof.getByRole('button',{name:n,exact:true}).click();
  await proof.getByRole('button',{name:'Confirm delivery',exact:true}).click();
- await proof.getByText('The server did not confirm this delivery. Check the code and try again.',{exact:true}).waitFor();
+ await proof.getByText('Incorrect PIN. Ask the customer to check their four-digit code.',{exact:true}).waitFor();
  assert.equal(await proof.isVisible(),true);
+ assert.equal(await proof.getByLabel('Customer order PIN').getAttribute('aria-invalid'),'true');
+ assert.equal(await proof.locator('#delivery-proof-error').getAttribute('role'),'alert');
  await proof.getByRole('button',{name:'Close delivery confirmation',exact:true}).click();
  await page.getByRole('button',{name:'Back to Orders'}).click();
  await page.locator('#nav-dash').click();await returnCue.waitFor();
  if(!await page.getByRole('textbox',{name:'Demo PIN'}).isVisible())await page.locator('header details summary').click();
- await page.getByRole('textbox',{name:'Demo PIN'}).fill('1234');await click('Disable demo writes');await click('Complete');assert.match(await message(),/not enabled/);
+ await click('Disable demo writes');
+ await page.locator('header details summary').click();
+ await returnCue.click();await dock.waitFor();await dock.click();await sheet.waitFor();
+ await completeButton.waitFor();await completeButton.click();await proof.waitFor();
+ for(const n of ['1','2','3','4'])await proof.getByRole('button',{name:n,exact:true}).click();
+ await proof.getByRole('button',{name:'Confirm delivery',exact:true}).click();
+ await proof.getByText('Delivery could not be verified. Close this screen and refresh the delivery before retrying.',{exact:true}).waitFor();
+ assert.equal(await proof.getByRole('button',{name:'Refresh delivery required',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('dialog',{name:'Delivery complete!'}).count(),0);
+ await proof.getByRole('button',{name:'Close delivery confirmation',exact:true}).click();
+ await page.getByRole('button',{name:'Back to Orders'}).click();
+ await page.locator('#nav-dash').click();await returnCue.waitFor();
+ if(!await page.getByRole('textbox',{name:'Demo PIN'}).isVisible())await page.locator('header details summary').click();
  await click('Enable demo writes');
  await page.locator('header details summary').click();
  await returnCue.click();await dock.waitFor();await dock.click();await sheet.waitFor();

@@ -75,7 +75,7 @@ import {
 
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Toaster, toast } from 'sonner';
-import { createRiderReadGate, acceptLocalPosition, shouldWatchRider, shouldRefreshRider, type LocalRiderPosition, riderOrderForView } from './utils/riderRuntimePolicy';
+import { createRiderReadGate, acceptLocalPosition, shouldWatchRider, shouldRefreshRider, type LocalRiderPosition, riderOrderForView, normalizeRiderPairingCode } from './utils/riderRuntimePolicy';
 import {
   getAuth,
   onAuthStateChanged,
@@ -90,6 +90,7 @@ import { canToggleRiderAvailability, getRiderVerificationView } from './utils/ri
 import { cn } from './lib/utils';
 import { BentoCard } from './components/BentoCard';
 import { DeliveryPinModal } from './components/DeliveryPinModal';
+import {proofFailureFromCode,type DeliveryProofFailure,type DeliveryProofOutcome} from './utils/riderProofOutcome';
 import { RiderApprovalWaiting } from './components/RiderApprovalWaiting';
 
 import { RiderOffers } from './components/RiderOffers';
@@ -169,7 +170,7 @@ const mapAccessProfile = (profile: RiderAccessProfile): RiderProfile => ({
 
 const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, profile, isHighContrastMode, riderFix, gpsNow, readState, onRefresh, onCheckPosition }: {
   orders: DeliveryOrder[], 
-  onUpdateStatus: (id: string, status: DeliveryStatus, deliveryProof?: string) => Promise<boolean>;
+  onUpdateStatus: (id: string, status: DeliveryStatus, deliveryProof?: string,onProofFailure?:(failure:DeliveryProofFailure)=>void) => Promise<boolean>;
   onShowTracking?: (id: string) => void;
   profile?: RiderProfile;
   isHighContrastMode?: boolean;
@@ -211,11 +212,12 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
 
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pinModalOrderId, setPinModalOrderId] = useState<string | null>(null);
-  const handleCompleteDelivery = async (orderId: string, deliveryProof: string): Promise<boolean> => {
-    const confirmed = await onUpdateStatus(orderId, 'delivered', deliveryProof);
-    if (!confirmed) return false;
-    setArrivedAtMerchant(prev => ({ ...prev, [orderId]: false }));
-    return true;
+  const handleCompleteDelivery = async (orderId: string, deliveryProof: string): Promise<DeliveryProofOutcome> => {
+    let failure:DeliveryProofFailure='unconfirmed';
+    const confirmed=await onUpdateStatus(orderId,'delivered',deliveryProof,reason=>{failure=reason;});
+    if(!confirmed)return {kind:failure};
+    setArrivedAtMerchant(prev=>({...prev,[orderId]:false}));
+    return {kind:'confirmed'};
   };
 
 
@@ -290,10 +292,10 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
         isOpen={pinModalOpen}
         onClose={() => setPinModalOpen(false)}
         onSubmit={async (proof) => {
-          if (!pinModalOrderId) return false;
-          const confirmed = await handleCompleteDelivery(pinModalOrderId, proof);
-          if (confirmed) setPinModalOpen(false);
-          return confirmed;
+          if(!pinModalOrderId)return {kind:'unconfirmed'};
+          const outcome=await handleCompleteDelivery(pinModalOrderId,proof);
+          if(outcome.kind==='confirmed')setPinModalOpen(false);
+          return outcome;
         }}
       />
 
@@ -481,10 +483,6 @@ const ProfileView = React.memo(({
   onToggleEcoMode, 
   isHighContrastMode, 
   onToggleHighContrastMode,
-  notificationTitle,
-  onUpdateNotificationTitle,
-  notificationBody,
-  onUpdateNotificationBody,
   onShowOnboarding,
   onShowLegal,
   onClearCache
@@ -501,10 +499,6 @@ const ProfileView = React.memo(({
   onToggleEcoMode: () => void,
   isHighContrastMode: boolean,
   onToggleHighContrastMode: () => void,
-  notificationTitle: string,
-  onUpdateNotificationTitle: (title: string) => void,
-  notificationBody: string,
-  onUpdateNotificationBody: (body: string) => void,
   onShowOnboarding?: () => void,
   onShowLegal?: () => void,
   onClearCache?: () => void
@@ -536,6 +530,9 @@ const ProfileView = React.memo(({
   const [licensePlate, setLicensePlate] = useState(() => localStorage.getItem(`localeats_plate_${profile.id}`) || '');
   const [vehicleDetails, setVehicleDetails] = useState(() => localStorage.getItem(`localeats_vehDetail_${profile.id}`) || '');
   const [showLicenseSaved, setShowLicenseSaved] = useState(false);
+  const [vehicleNotesError,setVehicleNotesError]=useState('');
+  const [vehicleNotesField,setVehicleNotesField]=useState<'plate'|'details'|null>(null);
+  const [areaError,setAreaError]=useState('');
 
   const [pinging, setPinging] = useState(false);
   const [pingResult, setPingResult] = useState<number | null>(null);
@@ -545,19 +542,20 @@ const ProfileView = React.memo(({
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
 
   const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const uploadingAvatar = false;
-  const avatarFileRef = useRef<HTMLInputElement | null>(null);
 
-  const saveSpecs = () => {
-    localStorage.setItem(`localeats_plate_${profile.id}`, licensePlate);
-    localStorage.setItem(`localeats_vehDetail_${profile.id}`, vehicleDetails);
-    setShowLicenseSaved(true);
-    toast.success("Vehicle notes saved on this device", {
-      description: `Plate: ${licensePlate || 'None'} • Details: ${vehicleDetails || 'None'}`
-    });
-    setTimeout(() => {
-      setShowLicenseSaved(false);
-    }, 2000);
+  const saveSpecs=()=>{
+    const plate=licensePlate.trim().toUpperCase(), details=vehicleDetails.trim();
+    if(plate.length>20||details.length>80){
+      const field=plate.length>20?'plate':'details';
+      setVehicleNotesField(field);setVehicleNotesError(field==='plate'?'Use up to 20 characters for the number plate.':'Use up to 80 characters for vehicle details.');
+      requestAnimationFrame(()=>document.getElementById(field==='plate'?'rider-plate':'rider-vehicle-details')?.focus());return;
+    }
+    try{
+      localStorage.setItem(`localeats_plate_${profile.id}`,plate);
+      localStorage.setItem(`localeats_vehDetail_${profile.id}`,details);
+      setLicensePlate(plate);setVehicleDetails(details);setVehicleNotesError('');setVehicleNotesField(null);
+      setShowLicenseSaved(true);
+    }catch{setShowLicenseSaved(false);setVehicleNotesField(null);setVehicleNotesError('Could not save your notes on this device.');}
   };
 
   const runDiagnostics = async () => {
@@ -618,49 +616,8 @@ const ProfileView = React.memo(({
       <header className="flex flex-col items-center pb-6 text-center">
         <div className="relative mb-6">
           <div className="w-28 h-28 rounded-[2.5rem] bg-rider-raised border-2 border-rider-outline flex items-center justify-center p-1.5 glow ring-4 ring-rider-action/5 relative group overflow-hidden">
-            {uploadingAvatar ? (
-              <div className="flex flex-col items-center justify-center gap-1">
-                <Loader2 className="w-7 h-7 text-rider-action animate-spin" />
-                <span className="text-[8px] font-black uppercase text-amber-400 tracking-wider">Compressing</span>
-              </div>
-            ) : profile.photo_url ? (
-              <img 
-                src={profile.photo_url} 
-                className="w-full h-full object-cover rounded-[2rem] group-hover:scale-105 transition-transform duration-300 animate-fade-in" 
-                alt="Profile" 
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="text-5xl font-headline font-black italic text-rider-action">{profile.name ? profile.name[0].toUpperCase() : 'R'}</div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => avatarFileRef.current?.click()}
-              disabled={uploadingAvatar}
-              title="Upload Profile Picture (<200KB max)"
-              className="absolute inset-0 bg-black/70 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 text-amber-400 font-black text-[9px] uppercase tracking-wider cursor-pointer rounded-[2rem]"
-            >
-              <Camera className="w-6 h-6 text-rider-action" />
-              <span>Update Photo</span>
-            </button>
+            {profile.photo_url ? <img src={profile.photo_url} className="w-full h-full object-cover rounded-[2rem]" alt="Profile" referrerPolicy="no-referrer"/> : <div className="text-5xl font-headline font-bold text-rider-action">{profile.name?profile.name[0].toUpperCase():'R'}</div>}
           </div>
-
-          <input
-            ref={avatarFileRef}
-            type="file"
-            accept="image/*"
-            capture="user"
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files?.[0]) {
-                toast.info('Profile photo saving is parked until an authoritative Rider API is available.');
-              }
-              e.target.value = '';
-            }}
-          />
-
-
         </div>
 
         <h2 className="text-4xl font-headline font-black italic text-white uppercase tracking-tight leading-none mb-1 items-center flex gap-3">
@@ -668,15 +625,6 @@ const ProfileView = React.memo(({
 
         </h2>
 
-        <button
-          type="button"
-          onClick={() => avatarFileRef.current?.click()}
-          disabled={uploadingAvatar}
-          className="mb-2 text-[9px] font-black uppercase text-amber-400 hover:text-amber-300 border border-amber-500/30 hover:border-amber-500/60 bg-amber-500/10 px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-sm active:scale-95"
-        >
-          <Camera className="w-3.5 h-3.5" />
-          {uploadingAvatar ? 'Compressing (<200KB)...' : 'Update Profile Photo'}
-        </button>
         <div className="flex items-center gap-3">
            <p className="text-[10px] text-rider-muted font-black uppercase tracking-widest">{getRiderVerificationView(profile.verification_status).title}</p>
         </div>
@@ -738,47 +686,47 @@ const ProfileView = React.memo(({
            {/* Dynamic Vehicle Identification Specs for Security Gates & Customers */}
            <div className="border-t border-zinc-950 pt-4 space-y-4">
              <div className="flex items-center justify-between">
-               <span className="text-[9px] font-black uppercase tracking-widest text-rider-secondary">Security Gate Identification</span>
+               <span className="text-[9px] font-black uppercase tracking-widest text-rider-secondary">Vehicle notes · device only</span>
                {showLicenseSaved ? (
                  <span className="text-[8px] font-black text-rider-positive uppercase tracking-widest flex items-center gap-1 bg-emerald-950/20 border border-emerald-500/20 px-2 py-0.5 rounded-lg animate-fade-in animate-pulse">
-                   <Check className="w-2.5 h-2.5" /> Specs Locked
+                   <Check className="w-2.5 h-2.5" /> Saved on this device
                  </span>
                ) : (
-                 <span className="text-[8px] font-bold text-zinc-650 uppercase tracking-widest">Instant local update</span>
+                 <span className="text-[8px] font-bold text-zinc-650 uppercase tracking-widest">Not verified by LocalEats</span>
                )}
              </div>
 
              <div className="grid grid-cols-2 gap-3">
                <div className="space-y-1.5 text-left">
-                 <label className="text-[8px] font-black uppercase text-rider-muted tracking-widest block font-sans">License Plate ID</label>
+                 <label htmlFor="rider-plate" className="text-xs font-semibold text-rider-secondary">Number plate (optional)</label>
                  <input 
-                   type="text"
+                   id="rider-plate" type="text" maxLength={21} aria-invalid={vehicleNotesField==='plate'} aria-describedby={vehicleNotesError?'vehicle-notes-error':undefined}
                    value={licensePlate}
                    onChange={e => {
-                     setLicensePlate(e.target.value.toUpperCase());
+                     setLicensePlate(e.target.value.toUpperCase());setShowLicenseSaved(false);setVehicleNotesError('');setVehicleNotesField(null);
                    }}
-                   onBlur={saveSpecs}
                    placeholder="e.g. CZ 99 GP"
-                   className="w-full bg-black/65 border border-rider-outline px-3.5 py-2.5 rounded-xl text-xs font-mono text-white placeholder-zinc-800 outline-none focus:border-rider-action transition-colors"
+                   className={cn("w-full min-h-11 bg-rider-raised border px-3.5 py-2.5 rounded-xl text-sm font-mono text-white outline-none",vehicleNotesField==='plate'?"border-rider-negative":"border-rider-outline focus:border-rider-action")}
                  />
                </div>
 
                <div className="space-y-1.5 text-left">
-                 <label className="text-[8px] font-black uppercase text-rider-muted tracking-widest block font-sans">Vehicle Make / Color</label>
+                 <label htmlFor="rider-vehicle-details" className="text-xs font-semibold text-rider-secondary">Vehicle details (optional)</label>
                  <input 
-                   type="text"
+                   id="rider-vehicle-details" type="text" maxLength={81} aria-invalid={vehicleNotesField==='details'} aria-describedby={vehicleNotesError?'vehicle-notes-error':undefined}
                    value={vehicleDetails}
                    onChange={e => {
-                     setVehicleDetails(e.target.value);
+                     setVehicleDetails(e.target.value);setShowLicenseSaved(false);setVehicleNotesError('');setVehicleNotesField(null);
                    }}
-                   onBlur={saveSpecs}
                    placeholder="e.g. White Yamaha NMAX"
-                   className="w-full bg-black/65 border border-rider-outline px-3.5 py-2.5 rounded-xl text-xs text-white placeholder-zinc-800 outline-none focus:border-rider-action transition-colors"
+                   className={cn("w-full min-h-11 bg-rider-raised border px-3.5 py-2.5 rounded-xl text-sm text-white outline-none",vehicleNotesField==='details'?"border-rider-negative":"border-rider-outline focus:border-rider-action")}
                  />
                </div>
              </div>
              
-             <button
+             {vehicleNotesError&&<p id="vehicle-notes-error" role="alert" className="text-sm text-rider-negative">{vehicleNotesError}</p>}
+            {showLicenseSaved&&<p role="status" className="text-xs text-rider-positive">Vehicle notes saved on this device</p>}
+            <button type="button"
                onClick={saveSpecs}
                className="w-full py-2.5 bg-rider-surface hover:bg-rider-hover border border-rider-outline text-[10px] font-black text-rider-secondary uppercase tracking-widest rounded-xl transition-colors active:scale-95"
              >
@@ -933,9 +881,10 @@ const ProfileView = React.memo(({
         <div className="bg-rider-surface border border-rider-outline rounded-2xl p-4 space-y-3">
           <p className="text-sm text-rider-secondary">Choose where you usually work. This saves your preference on this device; it does not download maps yet.</p>
           <label htmlFor="rider-working-area" className="block text-xs font-semibold text-rider-content">Area</label>
-          <input id="rider-working-area" maxLength={60} value={areaDraft} onChange={e=>setAreaDraft(e.target.value)} list="rider-work-area-options" placeholder="e.g. Ivory Park" className="min-h-11 w-full rounded-xl bg-rider-raised border border-rider-control-border px-3 text-sm text-rider-content"/>
+          <input id="rider-working-area" maxLength={60} value={areaDraft} onChange={e=>{setAreaDraft(e.target.value);setAreaError('');}} aria-describedby={areaError?'rider-area-error':undefined} list="rider-work-area-options" placeholder="e.g. Ivory Park" className="min-h-11 w-full rounded-xl bg-rider-raised border border-rider-control-border px-3 text-sm text-rider-content"/>
           <datalist id="rider-work-area-options"><option value="Ivory Park"/><option value="Tembisa"/><option value="Kaalfontein"/></datalist>
-          <button type="button" className="min-h-11 rounded-xl bg-rider-action text-rider-action-ink px-4 font-semibold text-sm" onClick={()=>{onSaveWorkingArea(areaDraft.trim());toast.success('Working area saved');}}>Save area</button>
+          <button type="button" className="min-h-11 rounded-xl bg-rider-action text-rider-action-ink px-4 font-semibold text-sm" onClick={()=>{try{const area=areaDraft.trim();onSaveWorkingArea(area);setAreaError('');toast.success(area?'Working area saved on this device':'Working area cleared');}catch{setAreaError('Could not save the working area on this device.');}}}>Save area</button>
+          {areaError&&<p id="rider-area-error" role="alert" className="text-sm text-rider-negative">{areaError}</p>}
           <div className="border-t border-rider-outline pt-3 space-y-2">
             <SettingToggle icon={MapPin} title="Cached map only" description="Use already viewed map tiles. Missing roads may be blank." isActive={forceOffline} onToggle={toggleForceOffline}/>
             <p className="text-xs text-rider-secondary">{cachedTileCount===null?'Cache count unavailable':`${cachedTileCount} saved tile entries`} · not a guarantee of area coverage.</p>
@@ -1009,79 +958,10 @@ const ProfileView = React.memo(({
       {showAdvancedSettings && (
         <div className="space-y-6 animate-fade-in mt-4">
           
-          {/* Dynamic Customizable Notifications */}
-          <section className="space-y-4">
-            <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-rider-muted ml-1">Order Alert Customization</h3>
-            <div className="bg-rider-raised border border-rider-outline rounded-[2rem] p-5 space-y-5">
-              <div className="flex items-start gap-4">
-                <div className="w-10 h-10 rounded-full bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-rider-action shrink-0">
-                  <BellRing className="w-5 h-5 shrink-0" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-black uppercase tracking-widest text-rider-action font-headline italic">Dynamic Notification Swapper</h4>
-                  <p className="text-[10px] text-rider-secondary mt-0.5 leading-relaxed font-sans font-semibold">
-                    Swap the system's dispatch announcements dynamically.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5 text-left">
-                  <label htmlFor="custom-noti-title" className="text-[8px] font-black uppercase text-rider-muted tracking-widest block font-sans">Notification Title</label>
-                  <input 
-                    id="custom-noti-title"
-                    type="text" 
-                    value={notificationTitle}
-                    onChange={e => onUpdateNotificationTitle(e.target.value)}
-                    placeholder="e.g. New Order"
-                    className="w-full bg-black/65 border border-rider-outline px-3.5 py-2.5 rounded-xl text-xs text-white placeholder-zinc-800 outline-none focus:border-rider-action transition-colors font-sans font-bold"
-                  />
-                </div>
-                <div className="space-y-1.5 text-left">
-                  <label htmlFor="custom-noti-desc" className="text-[8px] font-black uppercase text-rider-muted tracking-widest block font-sans">Notification Body / Desc</label>
-                  <input 
-                    id="custom-noti-desc"
-                    type="text" 
-                    value={notificationBody}
-                    onChange={e => onUpdateNotificationBody(e.target.value)}
-                    placeholder="e.g. A new order is available in your area."
-                    className="w-full bg-black/65 border border-rider-outline px-3.5 py-2.5 rounded-xl text-xs text-white placeholder-zinc-800 outline-none focus:border-rider-action transition-colors font-sans"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-2 flex flex-col sm:flex-row gap-2">
-                <button
-                  onClick={() => {
-                    if ('vibrate' in navigator) {
-                      navigator.vibrate(100);
-                    }
-                    toast(notificationTitle, { 
-                      description: notificationBody,
-                      duration: 5000,
-                      icon: <Zap className="w-4 h-4 text-rider-action" />,
-                      style: { background: '#050505', color: '#f59e0b', border: '1px solid #f59e0b', textTransform: 'uppercase', fontStyle: 'italic', fontWeight: 900 }
-                    });
-                  }}
-                  className="flex-1 py-2.5 bg-rider-action hover:bg-amber-600 text-black text-[10px] font-black uppercase tracking-widest rounded-xl transition-all active:scale-95 text-center flex items-center justify-center gap-1.5"
-                >
-                  <Zap className="w-3.5 h-3.5" /> Test Custom Notification
-                </button>
-                <button
-                  onClick={() => {
-                    onUpdateNotificationTitle('New Order');
-                    onUpdateNotificationBody('A new order is available in your area.');
-                    toast.success('Reset notifications to default templates');
-                  }}
-                  className="px-4 py-2.5 bg-rider-surface hover:bg-rider-hover border border-rider-outline text-[10px] font-black text-rider-secondary uppercase tracking-widest rounded-xl transition-colors active:scale-[0.97]"
-                >
-                  Reset Default
-                </button>
-              </div>
-
-            </div>
+          <section className="rounded-2xl border border-rider-outline bg-rider-surface p-4 space-y-1">
+            <h3 className="text-sm font-bold">Delivery alerts</h3>
+            <p className="text-xs text-rider-secondary">In-app alerts use clear order status messages. Background push alerts are not enabled yet.</p>
           </section>
-
           {/* System Diagnostics & Bypass Hotlines */}
           <section className="space-y-3">
             <button
@@ -1091,8 +971,8 @@ const ProfileView = React.memo(({
               <div className="flex items-center gap-3">
                 <Activity className="w-5 h-5 text-rider-info" />
                 <div>
-                  <p className="text-[11px] font-black uppercase tracking-[0.1em] text-white">System Diagnostics & Dispatch Comms</p>
-                  <p className="text-[8.5px] font-black uppercase text-rider-muted tracking-widest mt-0.5">Bypass Support Hotlines</p>
+                  <p className="text-[11px] font-black uppercase tracking-[0.1em] text-white">Connection check</p>
+                  <p className="text-[8.5px] font-black uppercase text-rider-muted tracking-widest mt-0.5">Check if LocalEats is reachable</p>
                 </div>
               </div>
               <ChevronRight className={cn("w-4 h-4 text-rider-muted transition-transform duration-200", showDiagnostics ? "rotate-90 text-rider-info" : "")} />
@@ -1451,89 +1331,39 @@ const PairingView = ({
 
   const activeConn = connections && connections.length > 0 ? connections[0] : null;
 
-  const handlePair = async () => {
-    const cleanCode = code.trim();
-    if (!/^\d{6}$/.test(cleanCode)) {
-      toast.error('Enter the 6-digit code from the merchant.');
-      return;
+  const pairingLock=useRef(false);
+  const codeInput=useRef<HTMLInputElement>(null);
+  const [pairingError,setPairingError]=useState('');
+  const [pairingFieldInvalid,setPairingFieldInvalid]=useState(false);
+  const focusCode=()=>requestAnimationFrame(()=>codeInput.current?.focus());
+  const submitCode=async(raw:string)=>{
+    if(pairingLock.current)return;
+    const clean=normalizeRiderPairingCode(raw);
+    if(!clean){
+      setPairingFieldInvalid(true);setPairingError('Enter the six digits shown by the shop.');focusCode();return;
     }
-    setLoading(true);
-
-    try {
-      await onComplete(cleanCode);
-    } catch (err) {
-      console.error("Pairing Error:", err);
-      const msg = err instanceof Error ? err.message : 'Connection failed.';
-      if (/fetch|network|timeout|timed out|abort/i.test(msg)) {
-        toast.error('Connect to the internet to pair with a preferred shop.');
-      } else {
-        toast.error(msg === 'Connection failed.' ? 'Invalid pairing code. Please check the code with the merchant.' : msg);
-      }
-    } finally {
-      setLoading(false);
-    }
+    if(!navigator.onLine){setPairingFieldInvalid(false);setPairingError('You are offline. Reconnect and check the code.');return;}
+    pairingLock.current=true;setLoading(true);setPairingError('');setPairingFieldInvalid(false);
+    try{await onComplete(clean);}
+    catch(err){
+      const invalid=err instanceof RiderAccessError&&err.code==='INVALID_CONNECTION_CODE';
+      setPairingFieldInvalid(invalid);
+      setPairingError(invalid?'The shop code was not accepted. Check it with the merchant.':'Could not confirm the request. Check your connection and shop connections before trying again.');
+      if(invalid)focusCode();
+    }finally{pairingLock.current=false;setLoading(false);}
   };
-
-  const handleOpenScanner = async () => {
-    try {
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        await navigator.mediaDevices.getUserMedia({ video: true });
-      }
-      setShowScanner(true);
-    } catch {
-      toast.error('Camera access required for QR pairing');
-    }
-  };
-
-  const handleScan = useCallback(async (scannedCode: string) => {
-    const cleanCode = scannedCode.trim();
-    if (!/^\d{6}$/.test(cleanCode)) {
-      toast.error('The scanned pairing code must contain exactly 6 digits.');
-      return;
-    }
-    setShowScanner(false);
-    setLoading(true);
-
-    try {
-      await onComplete(cleanCode);
-    } catch (err) {
-      console.error("Scan Error", err);
-      const msg = err instanceof Error ? err.message : 'Connection failed.';
-      toast.error(msg === 'Connection failed.' ? 'Invalid QR code. Please check the code with the merchant.' : msg);
-    } finally {
-      setLoading(false);
-    }
-  }, [onComplete]);
-
-  const handleCloseScanner = useCallback(() => setShowScanner(false), []);
+  const handleOpenScanner=()=>{if(!pairingLock.current){setPairingError('');setShowScanner(true);}};
+  const handleScan=(scannedCode:string)=>{if(pairingLock.current)return;setShowScanner(false);setCode(scannedCode);void submitCode(scannedCode);};
+  const handleCloseScanner=()=>{setShowScanner(false);focusCode();};
 
   return (
     <>
       <div className="p-6 h-full min-h-[100dvh] pb-32 flex flex-col bg-black text-white overflow-y-auto no-scrollbar relative">
         {loading && (
-          <div className="absolute inset-0 bg-black/95 backdrop-blur-md z-[100] flex flex-col items-center justify-center p-6 text-center">
-            <div className="w-16 h-16 rounded-full bg-rider-action/10 border border-rider-action/30 flex items-center justify-center text-rider-action mb-6 shadow-[0_0_20px_rgba(245,158,11,0.2)]">
-              <RefreshCw className="w-8 h-8 animate-spin" />
-            </div>
-            <h3 className="text-xl font-black italic uppercase text-white mb-2 tracking-wider">Pairing request in progress</h3>
-            <p className="text-[10px] text-rider-action font-black uppercase tracking-[0.2em] mb-4">Securing Handshake Link...</p>
-            <p className="text-xs text-rider-secondary max-w-xs leading-relaxed mb-4">
-              Establishing a secure connection with the merchant. This ensures data segregation and prevents cross-merchant contamination. Please wait...
-            </p>
-            <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 max-w-xs text-left mb-6 flex items-start gap-3 shadow-lg shadow-amber-500/5">
-              <HelpCircle className="w-5 h-5 text-rider-action shrink-0 mt-0.5 animate-pulse" />
-              <div className="text-xs text-amber-200/90 leading-relaxed">
-                <span className="font-bold text-rider-action block uppercase text-[10px] tracking-wider mb-0.5">Rider Action Steps:</span>
-                Ensure the merchant terminal is open and active. If pairing stutters, ask the merchant to verify the shop code.
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setLoading(false)}
-              className="px-5 py-2.5 bg-rider-raised hover:bg-rider-hover text-rider-secondary text-xs font-bold rounded-xl border border-rider-control-border/80 transition-all active:scale-95"
-            >
-              Cancel Handshake
-            </button>
+          <div role="status" aria-live="polite" className="absolute inset-0 bg-rider-canvas/95 z-[100] flex flex-col items-center justify-center p-6 text-center gap-4">
+            <RefreshCw className="w-10 h-10 text-rider-action motion-safe:animate-spin" aria-hidden="true"/>
+            <h3 className="text-xl font-bold">Sending shop request…</h3>
+            <p className="text-sm text-rider-secondary max-w-xs">Waiting for LocalEats to confirm your request. It will still need merchant approval.</p>
           </div>
         )}
         <button onClick={onBack} disabled={loading} className="text-rider-muted flex items-center gap-2 mb-8">
@@ -1542,7 +1372,7 @@ const PairingView = ({
         </button>
 
         <div className="text-center mb-8">
-          <h2 className="text-3xl font-black italic uppercase text-white mb-2">Private / Preferred Shop Access</h2>
+          <h2 className="text-2xl font-bold text-white mb-2">Connect to a shop</h2>
           <p className="text-[10px] text-rider-muted font-black uppercase tracking-[0.2em]">Optional merchant pairing; not required for platform verification or going online</p>
         </div>
 
@@ -1607,28 +1437,20 @@ const PairingView = ({
             </div>
           </div>
 
-          <div className="p-6 bg-[#151515] rounded-3xl">
-            <p className="text-xs font-black uppercase tracking-widest text-rider-action mb-4">Option B: Enter Shop Code</p>
+          <form noValidate onSubmit={event=>{event.preventDefault();void submitCode(code);}} className="p-4 sm:p-6 bg-rider-surface rounded-2xl border border-rider-outline space-y-3">
+            <label htmlFor="pairing-code" className="text-sm font-bold">Enter shop code</label>
             <div className="flex gap-2">
-              <input 
-                type="text" 
-                maxLength={6}
-                value={code}
-                disabled={loading}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                inputMode="numeric" aria-label="Six-digit pairing code" placeholder="001234"
-                className="flex-1 min-w-0 bg-rider-raised border border-rider-outline rounded-xl px-4 py-4 text-xl sm:text-2xl font-mono font-bold tracking-widest text-center text-white outline-none focus:border-rider-action transition-all placeholder:tracking-normal placeholder:text-rider-muted placeholder:text-sm"
+              <input ref={codeInput} id="pairing-code" type="text" maxLength={24} value={code} disabled={loading}
+                onChange={e=>{setCode(e.target.value);setPairingError('');setPairingFieldInvalid(false);}}
+                inputMode="numeric" autoComplete="off" aria-label="Six-digit pairing code" placeholder="001234"
+                aria-invalid={pairingFieldInvalid} aria-describedby={pairingError?'pairing-code-hint pairing-code-error':'pairing-code-hint'}
+                className={'flex-1 min-w-0 bg-rider-raised border rounded-xl px-3 py-3 text-lg text-white font-mono focus:border-rider-action '+(pairingFieldInvalid?'border-rider-negative':'border-rider-outline')}
               />
-              <button 
-                onClick={handlePair}
-                disabled={loading || !/^\d{6}$/.test(code)}
-                className="px-6 py-4 bg-rider-action text-black rounded-xl font-black uppercase tracking-widest disabled:opacity-50 hover:bg-rider-action-hover active:scale-95 transition-all"
-              >
-                {loading ? '...' : 'REQUEST'}
-              </button>
+              <button type="submit" disabled={loading} className="min-h-11 px-4 bg-rider-action text-rider-action-ink rounded-xl font-semibold disabled:opacity-50">Request</button>
             </div>
-            <p className="mt-4 text-[9px] text-rider-muted font-bold uppercase text-center leading-tight">Enter the 6-digit code from the merchant. The request remains pending until the merchant approves it.</p>
-          </div>
+            <p id="pairing-code-hint" className="text-xs text-rider-secondary">Enter six digits. The merchant must approve your request.</p>
+            {pairingError&&<p id="pairing-code-error" role="alert" className="text-sm text-rider-negative">{pairingError}</p>}
+          </form>
         </div>
       </div>
       {showScanner && <QRScanner onScan={handleScan} onClose={handleCloseScanner} />}
@@ -1902,8 +1724,8 @@ export function App() {
 
   const [isEcoMode, setIsEcoMode] = useState(() => localStorage.getItem('localeats_eco') === 'true');
   const [isHighContrastMode, setIsHighContrastMode] = useState(() => localStorage.getItem('localeats_contrast') === 'true');
-  const [notificationTitle, setNotificationTitle] = useState(() => localStorage.getItem('localeats_noti_title') || 'New Order');
-  const [notificationBody, setNotificationBody] = useState(() => localStorage.getItem('localeats_noti_body') || 'A new order is available in your area.');
+  const notificationTitle='New order';
+  const notificationBody='A new delivery offer is available.';
 
   const toggleEcoMode = () => {
     setIsEcoMode(prev => {
@@ -2514,11 +2336,13 @@ export function App() {
     orderId: string,
     status: DeliveryStatus,
     deliveryProof?: string,
+    onProofFailure?:(failure:DeliveryProofFailure)=>void,
   ): Promise<boolean> => {
     if (!profile || profile.verification_status!=='approved' || !user || activeReadState!=='ready' || mutationPending.current || claimPending.current) return false;
     const orderToUpdate = activeOrders.find(o => o.id === orderId);
     if (!orderToUpdate) return false;
     if (!navigator.onLine) {
+      onProofFailure?.('offline');
       toast.error('Connect to the internet before changing a delivery. No change was saved.');
       return false;
     }
@@ -2550,7 +2374,8 @@ export function App() {
     if (!result.success || !confirmedOrder?.id) {
       if(!(status==='delivered'&&result.error?.code==='INVALID_DELIVERY_CONFIRMATION'))setActiveReadState('unavailable');
       if(mustClearRiderReads(result.error?.code)){setActiveOrders([]);setHistory([]);setHistoryReadState('unavailable');}
-      toast.error(result.error?.message || 'The server did not confirm this delivery change.', { id: toastId });
+      if(status==='delivered'&&onProofFailure){onProofFailure(proofFailureFromCode(result.error?.code));toast.dismiss(toastId);}
+      else toast.error(result.error?.message || 'The server did not confirm this delivery change.', { id: toastId });
       return false;
     }
 
@@ -2688,10 +2513,10 @@ export function App() {
   };
 
   const handlePair = async (code: string) => {
-    if (!user || !profile) return;
+    if (!user || !profile || profile.verification_status!=='approved'||!navigator.onLine) throw new Error('Connection cannot be confirmed.');
     const generation = readGate.current.generation();
-    const cleanCode = code.trim();
-    if (!/^\d{6}$/.test(cleanCode)) throw new Error('Enter the 6-digit code from the merchant.');
+    const cleanCode = normalizeRiderPairingCode(code);
+    if (!cleanCode) throw new RiderAccessError('Enter the 6-digit code from the merchant.',422,'INVALID_CONNECTION_CODE');
     addBootLog(`HANDSHAKE_INIT: CODE_${cleanCode}`);
     const requested = await requestRiderConnection(cleanCode);
     if (!currentSession(user.id, generation)) return;
@@ -3096,16 +2921,6 @@ export function App() {
                   onToggleEcoMode={toggleEcoMode}
                   isHighContrastMode={isHighContrastMode}
                   onToggleHighContrastMode={toggleHighContrastMode}
-                  notificationTitle={notificationTitle}
-                  onUpdateNotificationTitle={(title) => {
-                    setNotificationTitle(title);
-                    localStorage.setItem('localeats_noti_title', title);
-                  }}
-                  notificationBody={notificationBody}
-                  onUpdateNotificationBody={(body) => {
-                    setNotificationBody(body);
-                    localStorage.setItem('localeats_noti_body', body);
-                  }}
                   onShowOnboarding={() => {
                     setOnboardingMode('helphub');
                     setShowOnboarding(true);

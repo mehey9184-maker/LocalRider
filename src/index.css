@@ -249,7 +249,13 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border: 1px solid var(--color-rider-action);
   border-radius: 50%;
   pointer-events: none;
-  animation: rider-active-halo 2.8s ease-out infinite;
+  animation: rider-active-halo 3s ease-out infinite;
+}
+.active-order-pulse { animation: rider-active-nudge 3s ease-in-out infinite; }
+@keyframes rider-active-nudge {
+  0%, 15%, 100% { transform: translateX(0); }
+  3%, 9% { transform: translateX(-2px); }
+  6%, 12% { transform: translateX(2px); }
 }
 @keyframes rider-active-halo {
   0%, 100% { transform: scale(1); opacity: 0; }
@@ -257,6 +263,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   65%, 99% { transform: scale(1.85); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .active-order-pulse { animation: none !important; }
   .active-order-pulse::after { animation: none !important; opacity: .75; }
 }
 
@@ -276,3 +283,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .rider-map-destination-marker { color: var(--color-rider-action-ink); background: var(--color-rider-action); }
 
 .rider-home-photo { mask-image: linear-gradient(to right, transparent, black 30%); }
+
+/* Invalid data must retain a visible (semantic red) keyboard focus outline. */
+[aria-invalid="true"]:focus-visible { outline-color: var(--color-rider-negative); border-color: var(--color-rider-negative) !important; }

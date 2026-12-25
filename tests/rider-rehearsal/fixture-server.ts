@@ -9,6 +9,8 @@ let nextClaimRaces=false;
 let failNext=false;
 let writes=true;
 const reads:Record<string,number>={};
+const mutations:Record<string,number>={};
+Object.defineProperty(window,'__riderFixtureMutationCounts',{get:()=>({...mutations})});
 Object.defineProperty(window,'__riderFixtureReadCounts',{get:()=>({...reads})});
 const now='2026-12-24T18:30:00Z';
 const base={id:'demo-order-01',shop_id:'demo-shop',product_name:'Sample meal',total_price:60,delivery_fee:15,city:'Example town',status:'ready',delivery_type:'delivery',created_at:now,updated_at:now};
@@ -28,7 +30,7 @@ export async function fixtureFetch(input: RequestInfo|URL,init?:RequestInit) {
   if(url.origin!=='https://localrider.invalid') throw new Error('External request blocked by rehearsal');
   const path=url.pathname.replace(/^\/api\/v1\/rider/,'');
   const method=init?.method??'GET';
-  if(method==='GET')reads[path]=(reads[path]??0)+1;
+  if(method==='GET')reads[path]=(reads[path]??0)+1;else mutations[path]=(mutations[path]??0)+1;
   if(new Headers(init?.headers).get('Authorization')!=='Bearer fb-fixture-token')return error('UNAUTHENTICATED','Sign in first',401);
   if(failNext){failNext=false;return error('UNAVAILABLE','Demo network failure',503);}
   if(method!=='GET'&&!writes)return error('DELIVERY_WRITES_DISABLED','Delivery is not enabled. No change saved.',503);

@@ -15,6 +15,8 @@ interface Html5QrcodePluginProps {
 
 export const Html5QrcodePlugin: React.FC<Html5QrcodePluginProps> = (props) => {
   const scannerRef = useRef<Html5QrcodeScanner | null>(null);
+  const callbacks=useRef({success:props.qrCodeSuccessCallback,error:props.qrCodeErrorCallback});
+  useEffect(()=>{callbacks.current={success:props.qrCodeSuccessCallback,error:props.qrCodeErrorCallback};},[props.qrCodeSuccessCallback,props.qrCodeErrorCallback]);
 
   useEffect(() => {
     // when component mounts
@@ -33,16 +35,15 @@ export const Html5QrcodePlugin: React.FC<Html5QrcodePluginProps> = (props) => {
     }
     config.videoConstraints = { facingMode: "environment" };
 
-    scannerRef.current = new Html5QrcodeScanner(qrcodeRegionId, config, props.verbose === true);
-    scannerRef.current.render(props.qrCodeSuccessCallback, props.qrCodeErrorCallback);
+    const scanner=new Html5QrcodeScanner(qrcodeRegionId, config, props.verbose === true);
+    scannerRef.current=scanner;let active=true;
+    scanner.render((text,result)=>{if(active)callbacks.current.success(text,result);},error=>{if(active)callbacks.current.error?.(error);});
 
     // cleanup function when component will unmount
     return () => {
-        if (scannerRef.current) {
-            scannerRef.current.clear().catch(error => {
-                console.error("Failed to clear html5QrcodeScanner. ", error);
-            });
-        }
+        active=false;
+        if(scannerRef.current===scanner)scannerRef.current=null;
+        void scanner.clear().catch(()=>{console.warn("Could not finish camera cleanup.");});
     };
   }, []);
 

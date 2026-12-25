@@ -9,6 +9,7 @@ export default defineConfig({
  resolve:{alias:[
  {find:'../services/rehearsalDeliveryProof',replacement:resolve(fixture,'delivery-proof-fixture.ts')},
  {find:'../services/orderChatProvider',replacement:resolve(fixture,'order-chat-fixture.ts')},
+ {find:'@yudiel/react-qr-scanner',replacement:resolve(fixture,'shop-scanner-fixture.tsx')},
  {find:'firebase/auth',replacement:resolve(fixture,'firebase-auth.ts')},
  {find:'./supabase',replacement:resolve(fixture,'supabase.ts')},
  {find:/^(\.\.\/|\.\/)lib\/firebase$/,replacement:resolve(fixture,'firebase.ts')},

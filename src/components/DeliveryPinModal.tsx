@@ -3,11 +3,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, QrCode, Keyboard, AlertTriangle } from 'lucide-react';
 import {rehearsalDeliveryProof} from '../services/rehearsalDeliveryProof';
 import { Html5QrcodePlugin } from './Html5QrcodePlugin';
+import {proofFailureMessage,type DeliveryProofOutcome} from '../utils/riderProofOutcome';
 
 interface DeliveryPinModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (proof: string) => Promise<boolean>;
+  onSubmit: (proof: string) => Promise<DeliveryProofOutcome>;
 }
 
 export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
@@ -18,6 +19,9 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
   const [pin, setPin] = useState('');
   const [mode, setMode] = useState<'keypad' | 'qr'>('keypad');
   const [error, setError] = useState('');
+  const [invalidProof,setInvalidProof]=useState(false);
+  const [blockedUntilRefresh,setBlockedUntilRefresh]=useState(false);
+  const [scannerRetry,setScannerRetry]=useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [retryLocked,setRetryLocked]=useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -32,39 +36,42 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
     }
   }, [isOpen, mode]);
 
-  const submitProof = async (proof: string) => {
-    if (submittingRef.current) return;
+  const clearFieldError=()=>{if(!blockedUntilRefresh){setError('');setInvalidProof(false);}};
+  const submitProof = async (proof:string) => {
+    if(submittingRef.current||blockedUntilRefresh)return;
+    if(mode==='keypad'&&!/^\d{4}$/.test(proof)){
+      setInvalidProof(true);setError('Enter all four digits of the customer’s order PIN.');inputRef.current?.focus();return;
+    }
     submittingRef.current=true;
     const start=Date.now();
-    setIsSubmitting(true);
-    setError('');
-    let accepted: boolean;
-    try {
-      accepted = await onSubmit(proof.trim());
-    } catch {
-      accepted = false;
-    }
-    if (accepted) return;
-    setIsSubmitting(false);setRetryLocked(true);
-    retryTimer.current=setTimeout(()=>{submittingRef.current=false;setRetryLocked(false);},Math.max(500,2000-(Date.now()-start)));
-    setError('The server did not confirm this delivery. Check the code and try again.');
-    if ('vibrate' in navigator) navigator.vibrate([200, 100, 200]);
-    setPin('');
-    inputRef.current?.focus();
+    setIsSubmitting(true);clearFieldError();
+    let outcome:DeliveryProofOutcome;
+    try{outcome=await onSubmit(proof.trim());}catch{outcome={kind:'unconfirmed'};}
+    if(outcome.kind==='confirmed')return;
+    setIsSubmitting(false);setError(proofFailureMessage(outcome.kind,mode));
+    const invalid=outcome.kind==='invalid';
+    setInvalidProof(invalid);
+    if(!invalid){setBlockedUntilRefresh(true);setPin('');return;}
+    if(mode==='keypad')setPin('');
+    if(mode==='qr')setScannerRetry(true);
+    setRetryLocked(true);
+    retryTimer.current=setTimeout(()=>{
+      submittingRef.current=false;setRetryLocked(false);
+      if(mode==='keypad')requestAnimationFrame(()=>inputRef.current?.focus());
+    },Math.max(500,2000-(Date.now()-start)));
   };
-
   const handleKeyPress = (num: string) => {
-    if(submittingRef.current)return;
+    if(submittingRef.current||blockedUntilRefresh)return;
     if (pin.length < 4) {
       setPin(prev => prev + num);
-      setError('');
+      clearFieldError();
     }
   };
 
   const handleDelete = () => {
-    if(submittingRef.current)return;
+    if(submittingRef.current||blockedUntilRefresh)return;
     setPin(prev => prev.slice(0, -1));
-    setError('');
+    clearFieldError();
   };
 
   const handleQrSuccess = (result: string) => {
@@ -101,7 +108,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
             {/* Mode Switcher */}
             <div className="flex bg-zinc-900 p-1 rounded-xl mb-6">
               <button
-                disabled={isSubmitting} onClick={() => setMode('keypad')}
+                disabled={isSubmitting||retryLocked||blockedUntilRefresh} aria-pressed={mode==='keypad'} onClick={() => {setMode('keypad');clearFieldError();}}
                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-bold transition-all ${
                   mode === 'keypad' ? 'bg-[#f59e0b] text-black shadow-lg' : 'text-zinc-400 hover:text-white'
                 }`}
@@ -110,7 +117,7 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
                 KEYPAD
               </button>
               <button
-                disabled={isSubmitting} onClick={() => setMode('qr')}
+                disabled={isSubmitting||retryLocked||blockedUntilRefresh} aria-pressed={mode==='qr'} onClick={() => {setMode('qr');setScannerRetry(false);clearFieldError();}}
                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-xs font-bold transition-all ${
                   mode === 'qr' ? 'bg-[#f59e0b] text-black shadow-lg' : 'text-zinc-400 hover:text-white'
                 }`}
@@ -129,17 +136,19 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
                   ref={inputRef}
                   type="text"
                   aria-label="Customer order PIN"
+                  aria-invalid={invalidProof}
+                  aria-describedby={error?'delivery-proof-error':'delivery-proof-hint'}
                   autoComplete="off"
                   inputMode="numeric"
                   pattern="[0-9]*"
                   maxLength={4}
                   value={pin}
-                  disabled={isSubmitting||retryLocked}
+                  disabled={isSubmitting||retryLocked||blockedUntilRefresh}
                   onChange={(e) => {
                     const val = e.target.value.replace(/[^0-9]/g, '');
                     if (val.length <= 4) {
                       setPin(val);
-                      setError('');
+                      clearFieldError();
                     }
                   }}
                   className="absolute opacity-0 -z-10"
@@ -148,16 +157,16 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
 
                 {/* PIN Display */}
                 <div 
-                  className={`grid grid-cols-4 gap-2 mb-4 w-full max-w-xs cursor-pointer ${error ? 'animate-shake' : ''}`}
+                  className={`grid grid-cols-4 gap-2 mb-4 w-full max-w-xs cursor-pointer ${invalidProof ? 'motion-safe:animate-shake' : ''}`}
                   onClick={() => inputRef.current?.focus()}
                 >
                   {[0, 1, 2, 3].map(i => (
                     <div 
                       key={i}
                       className={`min-w-0 w-full h-12 sm:h-16 flex items-center justify-center text-2xl sm:text-3xl font-mono font-bold rounded-xl border-2 transition-all ${
-                        pin[i] 
-                      ? error ? 'border-red-500 text-red-500 bg-red-500/10' : 'border-[#f59e0b] text-[#f59e0b] bg-[#f59e0b]/10'
-                          : (pin.length === i && !error) ? 'border-[#f59e0b]/50 text-zinc-600 bg-zinc-900 shadow-[0_0_15px_rgba(245,158,11,0.2)]' : 'border-zinc-800 text-zinc-600 bg-zinc-900/50'
+                        invalidProof?'border-rider-negative text-rider-negative bg-rider-negative-bg':pin[i]
+                      ? 'border-[#f59e0b] text-[#f59e0b] bg-[#f59e0b]/10'
+                          : (pin.length === i) ? 'border-[#f59e0b]/50 text-zinc-600 bg-zinc-900 shadow-[0_0_15px_rgba(245,158,11,0.2)]' : 'border-zinc-800 text-zinc-600 bg-zinc-900/50'
                       }`}
                     >
                       {pin[i] ? '•' : ''}
@@ -165,18 +174,15 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
                   ))}
                 </div>
 
-                {error && (
-                  <div className="text-red-500 text-xs font-bold mb-4 flex items-center gap-1">
-                    <AlertTriangle className="w-3 h-3" />
-                    {error}
-                  </div>
-                )}
+                <p id="delivery-proof-hint" className="text-xs text-rider-secondary mb-2">Four digits from the customer.</p>
+                {error&&<div id="delivery-proof-error" role="alert" className="text-rider-negative text-sm font-semibold mb-3 flex items-start gap-2"><AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true"/>{error}</div>}
 
                 {/* Keyboard */}
                 <div className="grid grid-cols-3 gap-2 w-full">
                   {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(num => (
                     <button
                       key={num}
+                      disabled={isSubmitting||retryLocked||blockedUntilRefresh}
                       onClick={() => { handleKeyPress(num.toString()); inputRef.current?.focus(); }}
                       className="min-h-11 sm:h-14 bg-zinc-900 hover:bg-zinc-800 text-white text-xl font-bold rounded-xl transition-all active:scale-95 border border-zinc-800 hover:border-zinc-700"
                     >
@@ -185,12 +191,14 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
                   ))}
                   <div className="h-14"></div>
                   <button
+                    disabled={isSubmitting||retryLocked||blockedUntilRefresh}
                     onClick={() => { handleKeyPress('0'); inputRef.current?.focus(); }}
                     className="min-h-11 sm:h-14 bg-zinc-900 hover:bg-zinc-800 text-white text-xl font-bold rounded-xl transition-all active:scale-95 border border-zinc-800 hover:border-zinc-700"
                   >
                     0
                   </button>
                   <button
+                    disabled={isSubmitting||retryLocked||blockedUntilRefresh}
                     onClick={() => { handleDelete(); inputRef.current?.focus(); }}
                     className="min-h-11 sm:h-14 bg-zinc-900/50 hover:bg-zinc-800 text-zinc-400 hover:text-white text-sm font-bold rounded-xl transition-all active:scale-95 flex items-center justify-center"
                   >
@@ -199,29 +207,23 @@ export const DeliveryPinModal: React.FC<DeliveryPinModalProps> = ({
                 </div>
                 <button
                   type="button"
-                  disabled={pin.length !== 4 || isSubmitting || retryLocked}
-                  aria-label={isSubmitting?'Confirming delivery':retryLocked?'Check the code':'Confirm delivery'}
+                  disabled={pin.length !== 4 || isSubmitting || retryLocked || blockedUntilRefresh}
+                  aria-label={blockedUntilRefresh?'Refresh delivery required':isSubmitting?'Confirming delivery':retryLocked?'Check the code':'Confirm delivery'}
                   onClick={() => void submitProof(pin)}
                   className="mt-5 w-full min-h-12 rounded-xl bg-[#f59e0b] px-4 py-3 text-sm font-black uppercase tracking-wider text-black transition-opacity disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {isSubmitting ? 'Confirming with LocalEats…' : retryLocked?'Check the code…':'Confirm delivery'}
+                  {blockedUntilRefresh?'Refresh delivery required':isSubmitting?'Confirming…':retryLocked?'Check the code…':'Confirm delivery'}
                 </button>
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center w-full bg-zinc-900 rounded-2xl overflow-hidden border border-zinc-800 relative min-h-[300px]">
-                {rehearsalDeliveryProof?<div className="p-5 flex flex-col items-center gap-3 text-center"><QrCode size={64} className="text-rider-action" aria-hidden="true"/><p className="font-semibold">Demo QR proof</p><p className="text-xs text-rider-secondary">Simulated QR, no camera or real proof.</p><button type="button" disabled={isSubmitting||retryLocked} className="min-h-11 px-4 rounded-xl bg-rider-action text-rider-action-ink font-semibold" onClick={()=>void submitProof(rehearsalDeliveryProof.qr)}>Confirm with demo QR</button></div>:<Html5QrcodePlugin
+                {blockedUntilRefresh||isSubmitting?<p role="status" className="text-sm text-rider-secondary p-4">{isSubmitting?'Confirming…':'Refresh delivery required'}</p>:scannerRetry?<button type="button" disabled={retryLocked} onClick={()=>{setScannerRetry(false);clearFieldError();}} className="min-h-11 px-4 rounded-xl bg-rider-action text-rider-action-ink font-semibold">Scan again</button>:rehearsalDeliveryProof?<div className="p-5 flex flex-col items-center gap-3 text-center"><QrCode size={64} className="text-rider-action" aria-hidden="true"/><p className="font-semibold">Demo QR proof</p><p className="text-xs text-rider-secondary">Simulated QR, no camera or real proof.</p><button type="button" disabled={isSubmitting||retryLocked||blockedUntilRefresh} className="min-h-11 px-4 rounded-xl bg-rider-action text-rider-action-ink font-semibold" onClick={()=>void submitProof(rehearsalDeliveryProof.qr)}>Confirm with demo QR</button></div>:<Html5QrcodePlugin
                   fps={10}
                   qrbox={250}
                   disableFlip={false}
                   qrCodeSuccessCallback={(decodedText) => handleQrSuccess(decodedText)}
                 />}
-                {error && (
-                  <div className="absolute inset-0 bg-red-500/20 flex items-center justify-center z-20 backdrop-blur-sm">
-                    <span className="bg-red-500 text-white px-4 py-2 rounded-lg font-bold text-sm shadow-xl">
-                      {error}
-                    </span>
-                  </div>
-                )}
+                {error&&<p id="delivery-proof-error" role="alert" className="text-sm text-rider-negative p-3 font-semibold">{error}</p>}
               </div>
             )}
             

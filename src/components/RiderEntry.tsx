@@ -7,12 +7,24 @@ import { getFirebaseApp } from '../lib/firebase';
 import type { UserVehicle } from '../types';
 import { saveRiderProfile, type RiderAccessProfile } from '../services/riderAccessBackend';
 import courierPhoto from '../assets/rider-home-courier.webp';
+import { validateRiderEmail, validateRiderPassword, validateRiderName, validateRiderPhone, normalizeRiderPhone } from '../utils/riderEntryValidation';
 
 type EntryPage = 'welcome' | 'login' | 'signup';
 
 const primary = 'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[14px] bg-rider-action px-4 py-3 text-sm font-bold text-rider-action-ink transition-colors hover:bg-rider-action-hover disabled:cursor-not-allowed disabled:opacity-60';
 const secondary = 'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[14px] border border-rider-control-border bg-rider-surface px-4 py-3 text-sm font-semibold text-rider-content hover:bg-rider-hover disabled:opacity-60';
-const field = 'mt-1.5 block min-h-12 w-full min-w-0 rounded-xl border border-rider-control-border bg-rider-raised px-3.5 py-3 text-base text-rider-content placeholder:text-rider-muted focus:border-rider-action disabled:opacity-60';
+const field = 'mt-1.5 block min-h-12 w-full min-w-0 rounded-xl border bg-rider-raised px-3.5 py-3 text-base text-rider-content placeholder:text-rider-muted disabled:opacity-60';
+function fieldClass(message: string) {
+  return field + (message ? ' border-rider-negative ring-1 ring-rider-negative/30 focus:border-rider-negative' : ' border-rider-control-border focus:border-rider-action');
+}
+function FieldError({id,message}:{id:string;message:string}) {
+  return message ? <p id={id} className="mt-1.5 text-xs leading-relaxed font-semibold text-rider-negative" aria-live="polite">{message}</p> : null;
+}
+function focusFirstInvalid(control: HTMLInputElement | null) {
+  // State is committed after the submit event; defer focus until its linked error is rendered.
+  requestAnimationFrame(() => control?.focus());
+}
+
 
 function EntryShell({children}:{children:React.ReactNode}) {
   const reduceMotion=useReducedMotion();
@@ -35,7 +47,7 @@ function authError(error: unknown): string {
   const code = typeof error === 'object' && error && 'code' in error ? String(error.code) : '';
   switch (code) {
     case 'auth/invalid-credential': case 'auth/wrong-password': case 'auth/user-not-found': return 'Check your email and password, then try again.';
-    case 'auth/email-already-in-use': return 'This email may already have an account. Try signing in instead.';
+    case 'auth/email-already-in-use': return 'Could not create this account. Check your details or try signing in.';
     case 'auth/weak-password': return 'Choose a stronger password with at least 6 characters.';
     case 'auth/invalid-email': return 'Enter a valid email address.';
     case 'auth/network-request-failed': return 'Check your connection and try again.';
@@ -52,20 +64,29 @@ export const AuthView = () => {
   const [showPassword,setShowPassword]=useState(false);
   const [loading,setLoading]=useState<'email'|'google'|null>(null);
   const [error,setError]=useState('');
+  const [fieldErrors,setFieldErrors]=useState({email:'',password:''});
+  const emailInput=useRef<HTMLInputElement>(null);
+  const passwordInput=useRef<HTMLInputElement>(null);
   const pending=useRef(false);
   const heading=useRef<HTMLHeadingElement>(null);
   const isSignUp=page==='signup';
   const navigate=(next:EntryPage)=>{
     if (pending.current) return;
-    setPage(next);setPassword('');setShowPassword(false);setError('');
+    setPage(next);setPassword('');setShowPassword(false);setError('');setFieldErrors({email:'',password:''});
     requestAnimationFrame(()=>heading.current?.focus());
   };
   const handleAuth=async(event:React.FormEvent<HTMLFormElement>)=>{
     event.preventDefault();
     if (pending.current) return;
+    const nextErrors={email:validateRiderEmail(email,emailInput.current?.validity.typeMismatch),password:validateRiderPassword(password,isSignUp)};
+    setFieldErrors(nextErrors);setError('');
+    if(nextErrors.email || nextErrors.password){
+      focusFirstInvalid(nextErrors.email ? emailInput.current : passwordInput.current);
+      return;
+    }
     if (!navigator.onLine){setError('You are offline. Reconnect and try again.');return;}
     pending.current = true;
-    setLoading('email');setError('');
+    setLoading('email');
     try {
       const app=getFirebaseApp();if(!app)throw new Error('Authentication unavailable');
       const auth=getAuth(app);
@@ -117,20 +138,31 @@ export const AuthView = () => {
         <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold tracking-tight">{isSignUp?'Create your account':'Welcome back'}</h1>
         <p className="text-sm text-rider-secondary">{isSignUp?'Create your sign-in first. Add your rider details next.':'Sign in to your rider account.'}</p>
       </div>
-      <form onSubmit={handleAuth} aria-busy={loading==='email'} className="space-y-4">
+      <form noValidate onSubmit={handleAuth} aria-busy={loading==='email'} className="space-y-4">
         <div>
           <label htmlFor="rider-email" className="text-sm font-semibold">Email address</label>
-          <input id="rider-email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} value={email} onChange={e=>setEmail(e.target.value)} disabled={loading!==null} className={field} required/>
+          <input ref={emailInput} id="rider-email" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellCheck={false} value={email}
+            onBlur={e=>{if(e.target.value.trim()||fieldErrors.email)setFieldErrors(current=>({...current,email:validateRiderEmail(e.target.value,e.target.validity.typeMismatch)}));}}
+            onChange={e=>{setEmail(e.target.value);if(fieldErrors.email)setFieldErrors(current=>({...current,email:validateRiderEmail(e.target.value,e.target.validity.typeMismatch)}));}}
+            aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email?'rider-email-error':undefined}
+            disabled={loading!==null} className={fieldClass(fieldErrors.email)} required/>
+          <FieldError id="rider-email-error" message={fieldErrors.email}/>
         </div>
         <div>
           <label htmlFor="rider-password" className="text-sm font-semibold">Password</label>
           <div className="relative">
-            <input id="rider-password" type={showPassword?'text':'password'} autoComplete={isSignUp ? 'new-password' : 'current-password'} value={password} onChange={e=>setPassword(e.target.value)} disabled={loading!==null} minLength={isSignUp?6:undefined} aria-describedby={isSignUp?'rider-password-hint':undefined} className={field+' pr-14'} required/>
+            <input ref={passwordInput} id="rider-password" type={showPassword?'text':'password'} autoComplete={isSignUp ? 'new-password' : 'current-password'} value={password}
+              onBlur={e=>{if(e.target.value||fieldErrors.password)setFieldErrors(current=>({...current,password:validateRiderPassword(e.target.value,isSignUp)}));}}
+              onChange={e=>{setPassword(e.target.value);if(fieldErrors.password)setFieldErrors(current=>({...current,password:validateRiderPassword(e.target.value,isSignUp)}));}}
+              disabled={loading!==null} minLength={isSignUp?6:undefined}
+              aria-invalid={Boolean(fieldErrors.password)} aria-describedby={[fieldErrors.password?'rider-password-error':'',isSignUp&&!fieldErrors.password?'rider-password-hint':''].filter(Boolean).join(' ')||undefined}
+              className={fieldClass(fieldErrors.password)+' pr-14'} required/>
             <button aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} type="button" onClick={()=>setShowPassword(v=>!v)} className="absolute inset-y-0 right-1.5 flex w-11 items-center justify-center rounded-xl text-rider-secondary hover:text-rider-content">
               {showPassword?<EyeOff aria-hidden="true" className="w-5 h-5"/>:<Eye aria-hidden="true" className="w-5 h-5"/>}
             </button>
           </div>
-          {isSignUp&&<p id="rider-password-hint" className="mt-1.5 text-xs text-rider-secondary">Use at least 6 characters.</p>}
+          <FieldError id="rider-password-error" message={fieldErrors.password}/>
+          {isSignUp&&!fieldErrors.password&&<p id="rider-password-hint" className="mt-1.5 text-xs text-rider-secondary">Use at least 6 characters.</p>}
         </div>
         <Feedback message={error}/>
         <button type="submit" disabled={loading!==null} className={primary}>
@@ -155,15 +187,24 @@ export const ProfileCompletionView = ({user,onSaved}:{user:User;onSaved:(profile
   const [vehicleType,setVehicleType]=useState<UserVehicle>('Road');
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
+  const [fieldErrors,setFieldErrors]=useState({fullName:'',phone:''});
+  const nameInput=useRef<HTMLInputElement>(null);
+  const phoneInput=useRef<HTMLInputElement>(null);
   const pending=useRef(false);
   const submit = async (event:React.FormEvent<HTMLFormElement>)=>{
     event.preventDefault();
     if (pending.current) return;
-    if(!fullName.trim()||!phone.trim()){setError('Enter your name and phone number.');return;}
+    const nextErrors={fullName:validateRiderName(fullName),phone:validateRiderPhone(phone)};
+    setFieldErrors(nextErrors);setError('');
+    const normalizedPhone=normalizeRiderPhone(phone);
+    if(nextErrors.fullName||nextErrors.phone||normalizedPhone===null){
+      focusFirstInvalid(nextErrors.fullName?nameInput.current:phoneInput.current);
+      return;
+    }
     if(!navigator.onLine){setError('You are offline. Reconnect and try again.');return;}
-    pending.current = true;setSaving(true);setError('');
+    pending.current = true;setSaving(true);
     try{
-      const saved=await saveRiderProfile({full_name:fullName.trim(),phone:phone.trim(),vehicle_type: vehicleType});
+      const saved=await saveRiderProfile({full_name:fullName.trim(),phone:normalizedPhone,vehicle_type: vehicleType});
       onSaved(saved);
     }catch{setError('Your profile was not confirmed. Check your details or connection and try again.');}
     finally{pending.current = false;setSaving(false);}
@@ -186,18 +227,29 @@ export const ProfileCompletionView = ({user,onSaved}:{user:User;onSaved:(profile
         <h1 className="text-2xl font-bold tracking-tight">Your rider details</h1>
         <p className="text-sm text-rider-secondary">Finish your profile so LocalEats can review your account.</p>
       </div>
-      <form onSubmit={submit} aria-busy={saving} className="space-y-4">
+      <form noValidate onSubmit={submit} aria-busy={saving} className="space-y-4">
         <div>
           <label className="text-sm font-semibold" htmlFor="rider-full-name">Full name</label>
-          <input id="rider-full-name" autoComplete="name" value={fullName} onChange={e=>setFullName(e.target.value)} required disabled={saving} className={field}/>
+          <input ref={nameInput} id="rider-full-name" autoComplete="name" value={fullName}
+            onBlur={e=>{if(e.target.value.trim()||fieldErrors.fullName)setFieldErrors(current=>({...current,fullName:validateRiderName(e.target.value)}));}}
+            onChange={e=>{setFullName(e.target.value);if(fieldErrors.fullName)setFieldErrors(current=>({...current,fullName:validateRiderName(e.target.value)}));}}
+            aria-invalid={Boolean(fieldErrors.fullName)} aria-describedby={fieldErrors.fullName?'rider-full-name-error':undefined}
+            required disabled={saving} className={fieldClass(fieldErrors.fullName)}/>
+          <FieldError id="rider-full-name-error" message={fieldErrors.fullName}/>
         </div>
         <div>
           <label htmlFor="rider-phone" className="text-sm font-semibold">Phone number</label>
-          <input id="rider-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="e.g. 082 123 4567" value={phone} onChange={e=>setPhone(e.target.value)} required disabled={saving} className={field}/>
+          <input ref={phoneInput} id="rider-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="e.g. 082 123 4567" value={phone}
+            onBlur={e=>{if(e.target.value.trim()||fieldErrors.phone)setFieldErrors(current=>({...current,phone:validateRiderPhone(e.target.value)}));}}
+            onChange={e=>{setPhone(e.target.value);if(fieldErrors.phone)setFieldErrors(current=>({...current,phone:validateRiderPhone(e.target.value)}));}}
+            aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone?'rider-phone-error':'rider-phone-hint'}
+            required disabled={saving} className={fieldClass(fieldErrors.phone)}/>
+          <FieldError id="rider-phone-error" message={fieldErrors.phone}/>
+          {!fieldErrors.phone&&<p id="rider-phone-hint" className="mt-1.5 text-xs leading-relaxed text-rider-secondary">Use your SA number or an international number with +country code.</p>}
         </div>
         <div>
           <label htmlFor="rider-vehicle" className="text-sm font-semibold">Transport</label>
-          <select id="rider-vehicle" value={vehicleType} onChange={e=>setVehicleType(e.target.value as UserVehicle)} required disabled={saving} className={field}>
+          <select id="rider-vehicle" value={vehicleType} onChange={e=>setVehicleType(e.target.value as UserVehicle)} required disabled={saving} className={fieldClass('')}>
             <option value="Road">Road bike</option><option value="MTB">Mountain bike</option><option value="E-Bike">Electric bike</option><option value="Motor">Motorbike</option>
           </select>
         </div>

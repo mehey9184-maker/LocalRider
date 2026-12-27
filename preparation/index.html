@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LocalRider · Delivery practice</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0c0e;color:#fafafa;font:16px/1.45 system-ui,sans-serif}
+main{max-width:510px;margin:auto;padding:26px 19px 40px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{margin-bottom:24px;font-size:21px;font-weight:900;font-style:italic}
+b,small{color:#ffb434}small{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.12em}
+header small{background:#302510;padding:7px 11px;border-radius:20px;font-style:normal}
+article{border:1px solid #34363d;background:#17181c;border-radius:24px;overflow:hidden}
+section{padding:20px}h1{font-size:27px;line-height:1.17;margin:10px 0}p{margin:7px 0 15px;color:#c5c8ce}
+svg{display:block;width:100%;background:#202228}text{fill:#fff;font:600 13px system-ui}
+button,input{border-radius:14px;font:700 16px system-ui;min-height:49px;padding:12px;border:1px solid #3c3e44;background:#212228;color:white}
+button{cursor:pointer}button:disabled{opacity:.55;cursor:default}#next{background:#ffb434;color:#16110a;width:100%;border:0;margin-top:10px;min-height:57px}
+label{display:block;color:#d1d3d9;font-size:14px;margin:12px 0}input[type=text]{width:100%;font-size:20px;letter-spacing:.35em;background:#101114;margin-top:6px}
+input[type=checkbox]{min-height:0;width:18px;height:18px;vertical-align:middle;accent-color:#ffb434}
+footer{padding:22px 2px}footer button{font-size:14px;flex:1}#message{font-size:14px;color:#ffd187;margin:12px 0 0}
+#message:empty,[hidden]{display:none!important}#step{color:#c1c3ce}#detail{min-height:42px}
+</style></head>
+<body><main>
+<header><span>Local<b>Rider</b></span><small>Local practice</small></header>
+<article>
+<section><div class="row"><small id="ref">Checking delivery</small><small id="step"></small></div>
+<h1 id="title">Connecting…</h1><p id="food"></p></section>
+<svg viewBox="0 0 400 150" role="img" aria-label="Simulated route from kitchen to customer">
+<defs><pattern id="grid" width="68" height="48" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)"><path d="M0 48V0H68" fill="none" stroke="#363840" stroke-width="8"/></pattern></defs>
+<path fill="url(#grid)" d="M0 0H400V150H0Z"/>
+<path id="path" d="M46 96H136Q148 96 148 84V63Q148 51 160 51H351" stroke="#ffb434" stroke-width="5" fill="none" stroke-linecap="round"/>
+<circle cx="46" cy="96" r="7" fill="white"/><circle cx="351" cy="51" r="7" fill="white"/>
+<circle id="dot" cx="46" cy="96" r="9" stroke="white" stroke-width="3" fill="#dd8100"/>
+<text x="22" y="126">Kitchen</text><text x="295" y="29">Customer</text>
+</svg>
+<section>
+<small id="location">Simulated route · No device GPS</small>
+<p id="detail"></p>
+<form><label id="proof" hidden>Practice PIN · 4826<input type="text" inputmode="numeric" maxlength="4" autocomplete="off" id="pin"></label>
+<button id="next" disabled>Checking…</button></form>
+<div id="message" role="status" aria-live="polite"></div>
+</section></article>
+<footer>
+<div class="row"><button id="refresh">Refresh</button><button id="reset">New practice trip</button></div>
+<label><input id="offline" type="checkbox"> Simulate loss of signal</label>
+<label><input id="drop" type="checkbox"> Drop the next save reply</label>
+<p>Practice data only. No live dispatch, payment or customer contact.</p>
+</footer></main><script type="module" src="/screen.js"></script></body></html>

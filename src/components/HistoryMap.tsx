@@ -1,3 +1,4 @@
+import maplibregl from 'maplibre-gl';
 import React, { useState, useMemo, useEffect } from 'react';
 import Map, { Source, Layer } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -62,6 +63,7 @@ export const HistoryMap = React.memo(({ order, highContrast }: { order: Delivery
   return (
     <div className="w-full h-32 rounded-xl border border-zinc-800/40 overflow-hidden relative pointer-events-none grayscale opacity-80 mt-4 mb-2">
       <Map
+        mapLib={maplibregl}
         initialViewState={{
           longitude: (shopLng + dropLng) / 2,
           latitude: (shopLat + dropLat) / 2,

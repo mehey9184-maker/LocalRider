@@ -35,6 +35,7 @@ export interface ShopConnection {
 export type DeliveryStatus = 'finding_rider' | 'rider_assigned' | 'picked_up' | 'delivering' | 'delivered' | 'cancelled' | 'none';
 
 export interface DeliveryOrder {
+  delivery_type?: 'delivery' | 'collection';
   id: string;
   product_name: string;
   total_price: number;

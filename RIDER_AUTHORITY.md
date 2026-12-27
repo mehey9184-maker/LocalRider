@@ -32,3 +32,9 @@ These have not been migrated by LR2-C and must not be described as API-authorita
 - A dormant profile-photo storage helper still contains legacy `rider_profiles` synchronization, but LR2-C parks profile-photo persistence and the active Rider App does not call that path.
 
 The legacy visual dispatch simulator is restricted to Vite development builds. It is not rendered or executed in production and does not call the Rider authority or delivery mutation APIs.
+
+## Rider recovery study (local branch only)
+
+The rider order adapter checks the assigned rider, shop, order and expected next state before confirming a change. A lost response can trigger one read of the assignment. The app does not queue PINs or replay writes. The bag reference is a visual check only. Completion requires an online server response or a matching read from that service. Order and GPS caches from older builds are discarded. Tracking requires a current pickup or delivery at a connected shop.
+
+Run `npm run practice` with Node 24 for a separate loopback simulation with a synthetic route. Its in-memory assignments and PIN have no authority over real deliveries. The existing approval, shop and Pool restrictions still apply in the rider app. No live deployment, schema change or new grant is included.

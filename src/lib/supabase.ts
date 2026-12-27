@@ -1,16 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import { 
-  getFirestore, collection, doc, getDoc, getDocs, setDoc, updateDoc, 
-  deleteDoc, query, where, onSnapshot, limit, orderBy, runTransaction 
-} from 'firebase/firestore';
-import { 
   getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, 
   signOut, onAuthStateChanged, User as FirebaseUser 
 } from 'firebase/auth';
 import type { SupabaseClient, RealtimeChannel } from '@supabase/supabase-js';
 
-import { db } from './firebase';
+import './firebase';
 const app = getApps().length > 0 ? getApp() : initializeApp({
   apiKey: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_API_KEY) || "AIzaSyBuX3QvWFTWSLoaEsMPE7TsQLEodAaFS1M",
   authDomain: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN) || "localeats-5e26e.firebaseapp.com",
@@ -81,6 +77,7 @@ class QueryBuilder {
   
   async execute() {
     try {
+      const { db, collection, doc, getDocs, setDoc, deleteDoc, query, where } = await import('./riderStore');
       if (this.queryType === 'insert') {
         const dataArray = Array.isArray(this.insertData) ? this.insertData : [this.insertData];
         const res = [];
@@ -245,9 +242,18 @@ class FakeChannel {
     if (type === 'postgres_changes') {
       const table = filter?.table;
       if (table) {
-        try {
+        let cancelled = false;
+        let stop: (() => void) | undefined;
+        const previous = this.unsubscribe;
+        this.unsubscribe = () => {
+          cancelled = true;
+          stop?.();
+          previous?.();
+        };
+        void import('./riderStore').then(({ db, collection, onSnapshot }) => {
+          if (cancelled) return;
           let isInitial = true;
-          this.unsubscribe = onSnapshot(
+          stop = onSnapshot(
             collection(db, table),
             (snapshot) => {
               if (isInitial) {
@@ -264,9 +270,9 @@ class FakeChannel {
               console.warn(`Realtime snapshot listener notice for table "${table}":`, error.message);
             }
           );
-        } catch (e) {
+        }).catch(e => {
           console.warn('Error setting up onSnapshot:', e);
-        }
+        });
       }
     }
     return this;

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, QrCode, Keyboard, AlertTriangle } from 'lucide-react';
-import { Html5QrcodePlugin } from './Html5QrcodePlugin';
+import { deferred } from './deferred';
+const Html5QrcodePlugin = deferred("Scanner", () => import("./Html5QrcodePlugin").then(m => m.Html5QrcodePlugin));
 
 interface DeliveryPinModalProps {
   isOpen: boolean;

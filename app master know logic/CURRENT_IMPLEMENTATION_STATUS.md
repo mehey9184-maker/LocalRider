@@ -36,3 +36,9 @@ Repository evidence reviewed on 2026-09-28 from `main` baseline `be742f4a4a538ce
 - Preferred pairing is not mandatory Pool onboarding and does not grant platform approval. The scanner is not a global navigation/FAB scanner.
 - No browser-only verification, merchant approval, mission fabrication, claim, delivery completion, or client-calculated earnings authority.
 - No Phase 2 dispatch or database action is added by this documentation change.
+
+## Rider recovery study (local branch only)
+
+The rider order adapter checks the assigned rider, shop, order and expected next state before confirming a change. A lost response can trigger one read of the assignment. The app does not queue PINs or replay writes. The bag reference is a visual check only. Completion requires an online server response or a matching read from that service. Order and GPS caches from older builds are discarded. Tracking requires a current pickup or delivery at a connected shop.
+
+Run `npm run practice` with Node 24 for a separate loopback simulation with a synthetic route. Its in-memory assignments and PIN have no authority over real deliveries. The existing approval, shop and Pool restrictions still apply in the rider app. No live deployment, schema change or new grant is included.

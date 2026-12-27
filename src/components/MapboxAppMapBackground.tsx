@@ -1,3 +1,4 @@
+import maplibregl from 'maplibre-gl';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Map, { Marker, Source, Layer, MapRef, NavigationControl } from 'react-map-gl/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -379,6 +380,7 @@ export const AppMapBackground = React.memo(function AppMapBackground({
   return (
     <div className={`absolute inset-0 z-0 overflow-hidden pointer-events-auto transition-opacity duration-300 ${isVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
       <Map
+        mapLib={maplibregl}
         ref={mapRef}
         {...viewState}
 

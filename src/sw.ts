@@ -1,10 +1,29 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { clientsClaim } from 'workbox-core';
+import { registerRoute } from 'workbox-routing';
+import { CacheFirst } from 'workbox-strategies';
+import { ExpirationPlugin } from 'workbox-expiration';
 import { precacheAndRoute } from 'workbox-precaching';
 
 declare const self: any;
 
 // Precache resources handled by Vite PWA
 precacheAndRoute(self.__WB_MANIFEST);
+clientsClaim();
+
+// Only cache same-origin, content-hashed feature files after first use.
+registerRoute(
+  ({ sameOrigin, url }) => sameOrigin && /^\/assets\/[\w.-]+-[\w-]{8}\.(js|css)$/.test(url.pathname)
+    && !url.search,
+  new CacheFirst({
+    cacheName: 'rider-features-v1',
+    plugins: [
+      { cacheWillUpdate: async ({ response }) => response.status === 200 &&
+          /javascript|text\/css/.test(response.headers.get('Content-Type') ?? '') ? response : null },
+      new ExpirationPlugin({ maxEntries: 40 })
+    ]
+  })
+);
 
 // Normalize map subdomains for maximum cache match rates
 function matchNormalizedTile(cache: Cache, requestUrl: string): Promise<Response | undefined> {

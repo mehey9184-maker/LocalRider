@@ -77,10 +77,11 @@ const isConnection = (value: unknown): value is RiderShopConnection => {
     (value.shop.name === null || typeof value.shop.name === 'string');
 };
 
-const request = async (
+const performRequest = async (
   path: string,
   method: 'GET' | 'POST' | 'PATCH',
   body?: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> => {
   const apiUrl = import.meta.env.VITE_LOCALEATS_API_URL?.replace(/\/+$/, '');
   if (!apiUrl) throw new RiderAccessError('LocalEats Rider API is not configured.', null, 'NOT_CONFIGURED');
@@ -92,8 +93,10 @@ const request = async (
   let response: Response;
   try {
     const token = await user.getIdToken();
+    signal?.throwIfAborted();
+    if (!app || getAuth(app).currentUser?.uid!==user.uid) throw new Error("Session changed");
     response = await fetch(`${apiUrl}/api/v1/rider${path}`, {
-      method,
+      method, signal, cache:'no-store',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer fb-${token}`,
@@ -115,6 +118,7 @@ const request = async (
   } catch {
     throw new RiderAccessError('LocalEats Rider API returned invalid JSON.', response.status, 'INVALID_RESPONSE');
   }
+  if (!app || getAuth(app).currentUser?.uid!==user.uid) throw new RiderAccessError('Session changed.',401);
   if (!isRecord(payload)) {
     throw new RiderAccessError('LocalEats Rider API returned an invalid response.', response.status, 'INVALID_RESPONSE');
   }
@@ -136,6 +140,19 @@ const request = async (
   }
   return payload;
 };
+
+async function request(path:string, method:'GET'|'POST'|'PATCH', body?:Record<string,unknown>) {
+  if (method!=="GET") return performRequest(path,method,body);
+  const controller=new AbortController();
+  let timer:ReturnType<typeof setTimeout>;
+  const timeout=new Promise<never>((_,reject)=>{
+    timer=setTimeout(()=>{
+      controller.abort();
+      reject(new RiderAccessError("Could not refresh rider access.",null,"UNAVAILABLE"));
+    },10000);
+  });
+  return Promise.race([performRequest(path,method,body,controller.signal),timeout]).finally(()=>clearTimeout(timer));
+}
 
 export const getRiderProfile = async (): Promise<RiderAccessProfile> => {
   const payload = await request('/profile', 'GET');

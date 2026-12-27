@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Scanner } from '@yudiel/react-qr-scanner';
+import { deferred } from './deferred';
+const Scanner = deferred("Scanner", () => import("@yudiel/react-qr-scanner").then(m => m.Scanner));
 import { Camera, X, Keyboard } from 'lucide-react';
 
 interface QRScannerProps {

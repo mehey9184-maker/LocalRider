@@ -1,6 +1,5 @@
 import { toast } from 'sonner';
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
-import { initializeFirestore, getFirestore, setLogLevel, Firestore } from 'firebase/firestore';
 import { getMessaging, getToken, onMessage, Messaging, MessagePayload } from 'firebase/messaging';
 // Lazy getter for supabase to prevent circular dependency at module load
 async function getSupabaseClient() {
@@ -9,14 +8,6 @@ async function getSupabaseClient() {
 }
 import { fetchWithRetry } from './appUtils';
 
-// Silence benign internal WebChannel streaming reconnection warnings
-try {
-  setLogLevel('error');
-} catch {
-  // Ignore if already configured
-}
-
-// Firebase configuration with lazy defaults
 const firebaseConfig = {
   apiKey: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_API_KEY) || "AIzaSyBuX3QvWFTWSLoaEsMPE7TsQLEodAaFS1M",
   authDomain: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN) || "localeats-5e26e.firebaseapp.com",
@@ -34,19 +25,6 @@ const initApp = () => {
 const app = initApp();
 let appInstance: FirebaseApp | null = app;
 let messagingInstance: Messaging | null = null;
-const DB_NAME = "ai-studio-localeatsvendord-a61b068b-3029-4d93-ba41-626b03a23bbe";
-
-let firestoreDb: Firestore;
-try {
-  firestoreDb = initializeFirestore(app, {
-    experimentalAutoDetectLongPolling: true,
-  }, DB_NAME);
-} catch {
-  firestoreDb = getFirestore(app, DB_NAME);
-}
-
-export const db = firestoreDb;
-
 export function getFirebaseApp(): FirebaseApp | null {
   if (!appInstance) {
     try {

@@ -1092,7 +1092,7 @@ const ProfileView = React.memo(({
   );
 });
 
-const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId, riderLocation }: { orderId: string, onBack: () => void, isHighContrastMode?: boolean, riderId?: string, riderLocation: [number, number] | null; key?: string }) => {
+const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId, riderLocation }: { orderId: string, onBack: () => void, isHighContrastMode?: boolean, riderId: string, riderLocation: [number, number] | null; key?: string }) => {
   const [order, setOrder] = useState<DeliveryOrder | null>(null);
   const [loading, setLoading] = useState(true);
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -1111,7 +1111,7 @@ const OrderTrackingScreen = ({ orderId, onBack, isHighContrastMode, riderId, rid
     let cancelled = false;
     const fetchOrder = async () => {
       try {
-        const result = await fetchRiderDelivery(orderId);
+        const result = await fetchRiderDelivery(orderId, riderId);
         if (cancelled) return;
         if (!result.success || !result.data) {
           setChannelStatus('UNAVAILABLE');
@@ -2039,16 +2039,18 @@ export function App() {
 
   const fetchActiveOrdersAndHistory = useCallback(async (includeHistory = true) => {
     if (!user || riderVerification !== 'approved' || !navigator.onLine) return;
+    const riderId = profileRef.current?.id;
+    if (!riderId) return;
     const gate = readGate.current;
     const ticket = gate.begin('orders');
     if (!ticket) return;
     const epoch=deliveryEpoch.current;
     try {
       const [activeResult, historyResult] = await Promise.all([
-        fetchRiderDeliveries('active'),
-        includeHistory ? fetchRiderDeliveries('history') : Promise.resolve(null),
+        fetchRiderDeliveries('active', riderId),
+        includeHistory ? fetchRiderDeliveries('history', riderId) : Promise.resolve(null),
       ]);
-      if (!gate.current(ticket)||epoch!==deliveryEpoch.current||claimPending.current||mutationPending.current) return;
+      if (!gate.current(ticket)||profileRef.current?.id!==riderId||epoch!==deliveryEpoch.current||claimPending.current||mutationPending.current) return;
       if(mustClearRiderReads(activeResult.error?.code)||mustClearRiderReads(historyResult?.error?.code)){
         setActiveOrders([]);setHistory([]);setActiveReadState('unavailable');setHistoryReadState('unavailable');return;
       }
@@ -2351,17 +2353,18 @@ export function App() {
     try {
     const mutationGeneration = readGate.current.generation();
     const toastId = toast.loading('Confirming delivery state with LocalEats…');
+    const command = { order_id: orderId, rider_id: profile.id, shop_id: orderToUpdate.shop_id, from: orderToUpdate.delivery_status };
     let result;
     if (status === 'picked_up') {
-      result = await markOrderPickedUp({ order_id: orderId });
+      result = await markOrderPickedUp(command);
     } else if (status === 'delivering') {
-      result = await markOrderDelivering({ order_id: orderId });
+      result = await markOrderDelivering(command);
     } else if (status === 'delivered') {
       if (!deliveryProof?.trim()) {
         toast.error('Enter the customer PIN or scan the delivery QR code.', { id: toastId });
         return false;
       }
-      result = await completeDelivery({ order_id: orderId, delivery_pin: deliveryProof.trim() });
+      result = await completeDelivery({ ...command, delivery_pin: deliveryProof.trim() });
     } else {
       toast.error('This delivery action needs a server-side support workflow and was not changed.', { id: toastId });
       return false;
@@ -2471,14 +2474,15 @@ export function App() {
 
   const handleOrderAccept=async(orderId:string):Promise<RiderClaimOutcome>=>{
     const rejected=(message:string):RiderClaimOutcome=>({kind:'refresh-required',message});
-    if(claimPending.current||mutationPending.current||offerReadState!=='ready'||!visibleAvailableOrders.some(o=>o.id===orderId))return riderClaimFailure(undefined);
+    const offer = visibleAvailableOrders.find(o => o.id === orderId);
+    if(claimPending.current||mutationPending.current||offerReadState!=='ready'||!offer)return riderClaimFailure(undefined);
     if(!profile||!user||!availabilityConfirmed||!profile.is_online||profile.verification_status!=='approved'||availabilityPending.current)return rejected('Confirm your availability before accepting an order.');
     if(activeOrders.length>=2)return rejected('Complete an active delivery before accepting another.');
     if(!navigator.onLine)return rejected('Go online before accepting an order.');
     claimPending.current=true;deliveryEpoch.current++;audioSynth.prepareFeedback();
     const generation=readGate.current.generation();
     try{
-      const result=await claimDeliveryMission({order_id:orderId});
+      const result=await claimDeliveryMission({order_id:orderId,rider_id:profile.id,shop_id:offer.shop_id,from:offer.delivery_status});
       if(!currentSession(user.id,generation))return riderClaimFailure('SESSION_CHANGED');
       if(!result.success||!result.data?.order){
         setOfferReadState('unavailable');
@@ -2892,7 +2896,7 @@ export function App() {
                 orderId={selectedTrackingOrderId} 
                 onBack={() => setView('move')} 
                 isHighContrastMode={isHighContrastMode}
-                riderId={user?.id}
+                riderId={profile.id}
               />
             )}
             {view === 'hub' && (

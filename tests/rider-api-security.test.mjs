@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { requestRiderPayload, validateRiderOrder, validateRiderOrders } from '../src/services/riderApiContract.ts';
 
 const fixture = (overrides = {}) => ({
-  id: 'order-a', rider_id: 'rider-a', delivery_status: 'picked_up',
+  id: 'order-a', shop_id: 'shop-a', rider_id: 'rider-a', delivery_status: 'picked_up',
   delivery_type: 'delivery', ...overrides,
 });
 const user = { uid: 'firebase-a', getIdToken: async () => 'test-token' };

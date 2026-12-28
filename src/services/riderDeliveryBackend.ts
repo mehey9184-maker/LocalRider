@@ -1,6 +1,6 @@
 import { getAuth } from "firebase/auth";
 import { getFirebaseApp } from "../lib/firebase";
-import { RiderApiError, requestRiderPayload, validateRiderOrder, validateRiderOrders } from "./riderApiContract";
+import { RiderApiError, executeRiderCommand, requestRiderPayload, validateRiderOrder, validateRiderOrders } from "./riderApiContract";
 
 export interface BackendResponse<T = unknown> {
   success: boolean;
@@ -18,6 +18,8 @@ export interface BackendResponse<T = unknown> {
 export interface ClaimMissionParams {
   order_id: string;
   rider_id?: string;
+  shop_id?: string;
+  from?: string;
   p_rider_name?: string;
   p_rider_phone?: string;
 }
@@ -25,12 +27,16 @@ export interface ClaimMissionParams {
 export interface MarkPickedUpParams {
   order_id: string;
   rider_id?: string;
+  shop_id?: string;
+  from?: string;
 }
 
 export interface CompleteDeliveryParams {
   order_id: string;
   delivery_pin?: string;
   rider_id?: string;
+  shop_id?: string;
+  from?: string;
 }
 
 export interface IncrementRiderStatsParams {
@@ -43,40 +49,30 @@ const apiError = (code: string, message: string): BackendResponse<never> => ({
   error: { code, message },
 });
 
-const confirmedStatus = {
-  claim: "rider_assigned",
-  "picked-up": "picked_up",
-  delivering: "delivering",
-  delivered: "delivered",
-} as const;
-
-const request = (
-  path: string,
-  method: "GET" | "POST",
-  body?: Record<string, unknown>,
-) => {
+// Use main's existing authenticated transport for both reads and commands.
+const dependencies = () => {
   const app = getFirebaseApp();
-  return requestRiderPayload({
+  return {
     apiUrl: import.meta.env.VITE_LOCALEATS_API_URL,
     getCurrentUser: () => app ? getAuth(app).currentUser : null,
     fetcher: fetch,
-  }, { path: `/orders/${path}`, method, body });
+  };
 };
+const request = (path: string) => requestRiderPayload(dependencies(), {
+  path: `/orders/${path}`, method: 'GET',
+});
 
 const reportApiError = (error: unknown): BackendResponse<never> => error instanceof RiderApiError
   ? apiError(error.code, error.message)
   : apiError("UNAVAILABLE", "LocalEats rider service is unavailable. Refresh before retrying.");
 
 const callRiderOrderApi = async (
-  orderId: string,
-  action: keyof typeof confirmedStatus,
-  body?: Record<string, unknown>,
+  params: ClaimMissionParams | MarkPickedUpParams | CompleteDeliveryParams,
+  action: 'claim' | 'picked-up' | 'delivering' | 'delivered',
 ): Promise<BackendResponse<Record<string, unknown>>> => {
-  if (!orderId.trim()) return apiError("INVALID_ARGUMENT", "Missing order_id");
   try {
-    const payload = await request(`${encodeURIComponent(orderId)}/${action}`, "POST", body ?? {});
-    const order = validateRiderOrder(payload.order, orderId, [confirmedStatus[action]]);
-    return { success: true, data: order };
+    // Legacy callers without verified rider/shop/previous state cannot mutate.
+    return { success: true, data: await executeRiderCommand(dependencies(), action, params) };
   } catch (error) {
     return reportApiError(error);
   }
@@ -84,10 +80,12 @@ const callRiderOrderApi = async (
 
 const getRiderOrderList = async (
   scope: "available" | "active" | "history",
+  riderId?: string,
 ): Promise<BackendResponse<Record<string, unknown>[]>> => {
   try {
-    const payload = await request(scope === "available" ? "available" : `mine?scope=${scope}`, "GET");
-    return { success: true, data: validateRiderOrders(payload.orders, scope) };
+    if (scope !== "available" && !riderId) return apiError("INVALID_ARGUMENT", "Verified rider required.");
+    const payload = await request(scope === "available" ? "available" : `mine?scope=${scope}`);
+    return { success: true, data: validateRiderOrders(payload.orders, scope, riderId) };
   } catch (error) {
     return reportApiError(error);
   }
@@ -95,17 +93,17 @@ const getRiderOrderList = async (
 
 export const fetchAvailableDeliveries = () => getRiderOrderList("available");
 
-export const fetchRiderDeliveries = (scope: "active" | "history") => getRiderOrderList(scope);
+export const fetchRiderDeliveries = (scope: "active" | "history", riderId: string) => getRiderOrderList(scope, riderId);
 
 export const fetchRiderDelivery = async (
-  orderId: string,
+  orderId: string, riderId: string,
 ): Promise<BackendResponse<Record<string, unknown>>> => {
-  if (!orderId.trim()) return apiError("INVALID_ARGUMENT", "Missing order_id");
+  if (!orderId.trim() || !riderId) return apiError("INVALID_ARGUMENT", "Verified order and rider required.");
   try {
-    const payload = await request(encodeURIComponent(orderId), "GET");
+    const payload = await request(encodeURIComponent(orderId));
     const order = validateRiderOrder(payload.order, orderId, [
       "rider_assigned", "picked_up", "delivering", "delivered", "cancelled",
-    ]);
+    ], false, riderId);
     return { success: true, data: order };
   } catch (error) {
     return reportApiError(error);
@@ -115,7 +113,7 @@ export const fetchRiderDelivery = async (
 export const claimDeliveryMission = async (
   params: ClaimMissionParams,
 ): Promise<BackendResponse<{ order_id: string; delivery_status: string; order: Record<string, unknown> }>> => {
-  const result = await callRiderOrderApi(params.order_id, "claim");
+  const result = await callRiderOrderApi(params, "claim");
   if (!result.success || !result.data) return result as BackendResponse<never>;
   return {
     success: true,
@@ -130,7 +128,7 @@ export const claimDeliveryMission = async (
 export const markOrderPickedUp = async (
   params: MarkPickedUpParams,
 ): Promise<BackendResponse<{ order_id: string; delivery_status: string; order: Record<string, unknown> }>> => {
-  const result = await callRiderOrderApi(params.order_id, "picked-up");
+  const result = await callRiderOrderApi(params, "picked-up");
   if (!result.success || !result.data) return result as BackendResponse<never>;
   return {
     success: true,
@@ -145,7 +143,7 @@ export const markOrderPickedUp = async (
 export const markOrderDelivering = async (
   params: MarkPickedUpParams,
 ): Promise<BackendResponse<{ order_id: string; delivery_status: string; order: Record<string, unknown> }>> => {
-  const result = await callRiderOrderApi(params.order_id, "delivering");
+  const result = await callRiderOrderApi(params, "delivering");
   if (!result.success || !result.data) return result as BackendResponse<never>;
   return {
     success: true,
@@ -160,9 +158,7 @@ export const markOrderDelivering = async (
 export const completeDelivery = async (
   params: CompleteDeliveryParams,
 ): Promise<BackendResponse<{ order_id: string; delivery_status: string; earnings_awarded: number; order: Record<string, unknown> }>> => {
-  const result = await callRiderOrderApi(params.order_id, "delivered", {
-    delivery_pin: params.delivery_pin,
-  });
+  const result = await callRiderOrderApi(params, "delivered");
   if (!result.success || !result.data) return result as BackendResponse<never>;
   return {
     success: true,

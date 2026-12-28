@@ -153,6 +153,7 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  if(!await gpsSelector.isVisible())await page.locator('header details summary').click();
  await setGps('far');
  if(width===320)await page.getByRole('combobox',{name:'Claim rehearsal'}).selectOption('race');
+ if(width===390)await click('Lose next committed reply');
  await page.locator('header details summary').click();
  await page.locator('#nav-feed').click();
  const offer=page.locator('[data-offer="demo-order-01"]');
@@ -189,6 +190,7 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await offer.waitFor({timeout:10000});
  }
+ const claimBefore=await page.evaluate(()=>({posts:window.__riderFixtureMutationCounts['/orders/demo-order-01/claim']??0,reads:window.__riderFixtureReadCounts['/orders/demo-order-01']??0}));
  await page.locator('#accept-dispatch-btn-demo-order-01').click();
  await page.evaluate(()=>{window.__receiptAudio.length=0;});
  await page.getByRole('button',{name:'Accept Order',exact:true}).click();
@@ -198,6 +200,11 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await page.screenshot({path:`/tmp/rider-claim-checking-${width}.png`});
  const claimed=page.locator('[data-claim-success]');await claimed.waitFor();
  assert.match(await claimed.innerText(),/Order claimed/);
+ if(width===390){
+  const counts=await page.evaluate(()=>({posts:window.__riderFixtureMutationCounts['/orders/demo-order-01/claim']??0,reads:window.__riderFixtureReadCounts['/orders/demo-order-01']??0}));
+  assert.deepEqual(counts,{posts:claimBefore.posts+1,reads:claimBefore.reads+1});
+  console.log('390px: lost committed claim recovered through one read, no second write');
+ }
  assert.equal(await claimed.getByRole('button').count(),0);
  assert.equal(await claimed.locator('svg').count(),1);
  await claimed.locator('[data-tick-settled="true"]').waitFor();
@@ -288,7 +295,9 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await page.screenshot({path:`/tmp/rider-active-tab-${width}.png`});
  // Arrival gate: explicitly change the fictional position, then check the real UI.
  if(!await gpsSelector.isVisible())await page.locator('header details summary').click();
- await click('Start delivery'); assert.match(await message(),/Cannot skip/);
+ const skippedBefore=await page.evaluate(()=>window.__riderFixtureMutationCounts['/orders/demo-order-01/delivering']??0);
+ await click('Start delivery'); assert.match(await message(),/Refresh the verified assignment/);
+ assert.equal(await page.evaluate(()=>window.__riderFixtureMutationCounts['/orders/demo-order-01/delivering']??0),skippedBefore);
  await setGps('shop');
  await page.locator('header details summary').click();
  await activeTab.click(); await dock.waitFor({timeout:5000}); await dock.click();await sheet.waitFor();
@@ -351,6 +360,7 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await page.locator('#nav-dash').click();await returnCue.waitFor();
  if(!await page.getByRole('textbox',{name:'Demo PIN'}).isVisible())await page.locator('header details summary').click();
  await click('Enable demo writes');
+ if(width===390)await click('Lose next committed reply');
  await page.locator('header details summary').click();
  await returnCue.click();await dock.waitFor();await dock.click();await sheet.waitFor();
  const refreshDelivery=sheet.getByRole('button',{name:'Refresh delivery',exact:true});
@@ -359,6 +369,7 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await completeButton.click();await proof.waitFor();
  assert.equal(await proof.getByLabel('Customer order PIN').inputValue(),'');
  assert.equal(await proof.getByRole('button',{name:'Confirm delivery',exact:true}).isDisabled(),true);
+ const completionBefore=await page.evaluate(()=>({posts:window.__riderFixtureMutationCounts['/orders/demo-order-01/delivered']??0,reads:window.__riderFixtureReadCounts['/orders/demo-order-01']??0}));
  await page.evaluate(()=>{window.__receiptAudio.length=0;});
  if(width===390){
   await proof.getByRole('button',{name:'SCAN QR',exact:true}).click();
@@ -366,6 +377,11 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  }else {for(const n of ['1','2','3','4'])await proof.getByRole('button',{name:n,exact:true}).click();await proof.getByRole('button',{name:'Confirm delivery',exact:true}).click();}
  const receipt=page.getByRole('dialog',{name:'Delivery complete!',exact:true});await receipt.waitFor({timeout:10000});
  assert.match(await receipt.innerText(),/Handover confirmed/i);
+ if(width===390){
+  const counts=await page.evaluate(()=>({posts:window.__riderFixtureMutationCounts['/orders/demo-order-01/delivered']??0,reads:window.__riderFixtureReadCounts['/orders/demo-order-01']??0}));
+  assert.deepEqual(counts,{posts:completionBefore.posts+1,reads:completionBefore.reads+1});
+  console.log('390px: lost committed handover recovered through one read, no PIN/QR replay');
+ }
  await receipt.locator('[data-tick-settled="true"]').waitFor();
  await page.waitForFunction(()=>window.__receiptAudio.some(event=>event.kind==='delivery'));
  const deliverySounds=await page.evaluate(()=>window.__receiptAudio);

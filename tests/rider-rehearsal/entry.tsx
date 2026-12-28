@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import { App } from '../../src/App';
 import {claimDeliveryMission,completeDelivery,markOrderPickedUp,markOrderDelivering} from '../../src/services/riderDeliveryBackend';
 import {getRiderProfile,requestRiderConnection,setRiderAvailability} from '../../src/services/riderAccessBackend';
-import {prepareDemo,approveDemo,approveShop,fixtureFetch,status,failOnce,setWrites,raceNextClaim,restoreDemoOffer} from './fixture-server';
+import {prepareDemo,approveDemo,approveShop,fixtureFetch,status,failOnce,loseCommittedReplyOnce,setWrites,raceNextClaim,restoreDemoOffer} from './fixture-server';
 import '../../src/index.css';
 window.fetch=fixtureFetch;
 window.open=()=>null;
@@ -33,11 +33,12 @@ function Rehearsal(){
  <button className={button} disabled={busy} onClick={()=>void run(()=>setRiderAvailability(true))}>Go online</button>
  <label className="flex items-center gap-1 text-xs text-zinc-300">Demo GPS <select aria-label="Simulated GPS" defaultValue="shop" className={button} onChange={e=>{const point=e.target.value as DemoGps;setDemoGps(point);setResult('Demo GPS: '+point);}}><option value="far">Far away</option><option value="shop">Near shop</option><option value="customer">Near customer</option><option value="weak">Weak GPS</option></select></label>
  <label className="flex items-center gap-1 text-xs text-zinc-300">Claim demo <select aria-label="Claim rehearsal" defaultValue="normal" className={button} onChange={e=>{if(e.target.value==='race'){raceNextClaim();setResult('Next demo claim will be taken elsewhere');}else if(e.target.value==='reset'){restoreDemoOffer();setResult('Demo offer restored');window.dispatchEvent(new Event('focus'));}}}><option value="normal">Normal claim</option><option value="race">Another rider wins</option><option value="reset">Restore demo offer</option></select></label>
- <button className={button} disabled={busy} onClick={()=>void run(()=>claimDeliveryMission({order_id:'demo-order-01'}))}>Claim</button>
- <button className={button} disabled={busy} onClick={()=>void run(()=>markOrderPickedUp({order_id:'demo-order-01'}))}>Confirm pickup</button>
- <button className={button} disabled={busy} onClick={()=>void run(()=>markOrderDelivering({order_id:'demo-order-01'}))}>Start delivery</button>
+ <button className={button} disabled={busy} onClick={()=>void run(()=>claimDeliveryMission({order_id:'demo-order-01',rider_id:'demo-rider',shop_id:'demo-shop',from:status()}))}>Claim</button>
+ <button className={button} disabled={busy} onClick={()=>void run(()=>markOrderPickedUp({order_id:'demo-order-01',rider_id:'demo-rider',shop_id:'demo-shop',from:status()}))}>Confirm pickup</button>
+ <button className={button} disabled={busy} onClick={()=>void run(()=>markOrderDelivering({order_id:'demo-order-01',rider_id:'demo-rider',shop_id:'demo-shop',from:status()}))}>Start delivery</button>
  <input aria-label="Demo PIN" className="min-h-11 w-24 rounded-lg bg-zinc-800 text-white px-2" inputMode="numeric" maxLength={4} value={pin} onChange={e=>setPin(e.target.value)}/>
- <button className={button} disabled={busy} onClick={()=>void run(()=>completeDelivery({order_id:'demo-order-01',delivery_pin:pin}))}>Complete</button>
+ <button className={button} disabled={busy} onClick={()=>void run(()=>completeDelivery({order_id:'demo-order-01',rider_id:'demo-rider',shop_id:'demo-shop',from:status(),delivery_pin:pin}))}>Complete</button>
+ <button className={button} disabled={busy} onClick={()=>{loseCommittedReplyOnce();setResult('Next committed response will be lost');}}>Lose next committed reply</button>
  <button className={button} disabled={busy} onClick={()=>{failOnce();setResult('Next request will fail');}}>Fail next</button>
  <button className={button} disabled={busy} onClick={()=>{setWrites(false);setResult('Demo writes disabled');}}>Disable demo writes</button>
  <button className={button} disabled={busy} onClick={()=>{setWrites(true);setResult('Demo writes enabled');}}>Enable demo writes</button>

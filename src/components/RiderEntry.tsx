@@ -216,7 +216,7 @@ export const ProfileCompletionView = ({user,onSaved}:{user:User;onSaved:(profile
     try{
       const saved=await saveRiderProfile({full_name:fullName.trim(),phone:normalizedPhone,vehicle_type: vehicleType});
       onSaved(saved);
-    }catch{setError('Your profile was not confirmed. Check your details or connection and try again.');}
+    }catch{setError('Your profile was not confirmed. Check your connection, then sign in again to check whether it was saved before retrying.');}
     finally{pending.current = false;setSaving(false);}
   };
   const leave=async()=>{

@@ -44,13 +44,14 @@ export async function fixtureFetch(input: RequestInfo|URL,init?:RequestInit) {
   if(method==='POST'&&path.endsWith('/picked-up'))await new Promise(resolve=>setTimeout(resolve,800));
   if(path==='/profile'){
     if(method==='POST')profile={id:'demo-rider',full_name:data.full_name,phone:data.phone,vehicle_type:data.vehicle_type,verification_status:profile?.verification_status??'pending',is_online:profile?.is_online??false,status:profile?.status??'offline'};
+    if(method==='POST'&&loseNextCommittedReply){loseNextCommittedReply=false;throw new Error('Demo profile response lost after commit');}
     return profile?reply({success:true,profile}):error('PROFILE_NOT_FOUND','Complete rider profile',404);
   }
   if(!profile)return error('PROFILE_NOT_FOUND','Complete rider profile',404);
   if(path==='/connections')return reply({success:true,connections:connection?[connection]:[]});
   if(path==='/connections/request'&&method==='POST'){
     if(data.connection_code!=='001234')return error('INVALID_CONNECTION_CODE','Demo code is 001234',422);
-    connection={id:'demo-connection',status:'pending',created_at:now,shop:{id:'demo-shop',name:'Example kitchen'}};
+    if(!connection||connection.status==='rejected')connection={id:'demo-connection',status:'pending',created_at:now,shop:{id:'demo-shop',name:'Example kitchen'}};
     return reply({success:true,connection});
   }
   if(path==='/availability'&&method==='PATCH'){

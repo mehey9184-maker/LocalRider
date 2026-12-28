@@ -1344,7 +1344,7 @@ const PairingView = ({
     pairingLock.current=true;setLoading(true);setPairingError('');setPairingFieldInvalid(false);
     try{await onComplete(clean);}
     catch(err){
-      const invalid=err instanceof RiderAccessError&&err.code==='INVALID_CONNECTION_CODE';
+      const invalid=err instanceof RiderAccessError&&['INVALID_CONNECTION_CODE','PAIRING_CODE_INVALID'].includes(err.code);
       setPairingFieldInvalid(invalid);
       setPairingError(invalid?'The shop code was not accepted. Check it with the merchant.':'Could not confirm the request. Check your connection and shop connections before trying again.');
       if(invalid)focusCode();
@@ -2411,7 +2411,7 @@ export function App() {
     availabilityPending.current = pending;
     setAvailabilityUpdating(true);
     try {
-      const confirmed = await setRiderAvailability(newStatus);
+      const confirmed = await setRiderAvailability(newStatus, profile.id);
       if (!currentSession(user.id, generation) || !navigator.onLine) return;
       setProfile(current => current ? { ...current, ...mapAccessProfile(confirmed) } : mapAccessProfile(confirmed));
       setAvailabilityConfirmed(true);
@@ -2454,7 +2454,7 @@ export function App() {
         full_name: profile.full_name || profile.name,
         phone: profile.phone || '',
         vehicle_type: type,
-      });
+      }, profile.id);
       if (!currentSession(user.id, generation)) return;
       setProfile(current => current ? { ...current, ...mapAccessProfile(confirmed) } : mapAccessProfile(confirmed));
       toast.success('Vehicle type updated.');
@@ -2524,13 +2524,13 @@ export function App() {
     if (!currentSession(user.id, generation)) return;
     setConnections(current => [
       requested as ShopConnection,
-      ...current.filter(connection => String(connection.id) !== String(requested.id)),
+      ...current.filter(connection => String(connection.id) !== String(requested.id) && String(connection.shop?.id) !== String(requested.shop.id)),
     ]);
     if (navigator.vibrate) navigator.vibrate([50, 100, 50]);
-    toast.success('Pairing request sent.', {
+    toast.success(requested.status === 'approved' ? 'Already connected.' : requested.status === 'rejected' ? 'Connection not approved.' : 'Pairing request sent.', {
       description: requested.status === 'approved'
         ? `Approved connection to ${requested.shop.name || 'the shop'}.`
-        : `Waiting for ${requested.shop.name || 'the merchant'} to approve your request.`,
+        : requested.status === 'rejected' ? 'The merchant has not approved this connection.' : `Waiting for ${requested.shop.name || 'the merchant'} to approve your request.`,
       style: { background: '#050505', color: '#10b981', border: '1px solid #10b981' }
     });
     setView('hub');
@@ -2538,7 +2538,7 @@ export function App() {
       const refreshed = await getRiderConnections();
       if (currentSession(user.id, generation)) setConnections(refreshed as ShopConnection[]);
     } catch {
-      toast.error('Request saved, but shop connections could not be refreshed.');
+      if (currentSession(user.id, generation)) toast.error('Request confirmed, but shop connections could not be refreshed.');
     }
 
   };

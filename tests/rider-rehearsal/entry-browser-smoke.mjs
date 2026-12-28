@@ -43,8 +43,15 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await page.locator('#rider-phone').fill('0700000000');
  await page.locator('#rider-vehicle').selectOption('MTB');
  await page.screenshot({path:`/tmp/rider-entry-profile-${width}.png`});
+ await page.locator('header[data-rehearsal-controls] details summary').click();
+ await page.getByRole('button',{name:'Lose next committed reply'}).click();
+ await page.locator('header[data-rehearsal-controls] details summary').click();
+ const beforeSave=await page.evaluate(()=>({reads:window.__riderFixtureReadCounts, writes:window.__riderFixtureMutationCounts}));
  await page.getByRole('button',{name:'Save profile'}).click();
  await page.locator('[data-rider-approval-waiting]').waitFor();
+ const afterSave=await page.evaluate(()=>({reads:window.__riderFixtureReadCounts, writes:window.__riderFixtureMutationCounts}));
+ assert.equal(afterSave.writes['/profile'],(beforeSave.writes['/profile']??0)+1);
+ assert.equal(afterSave.reads['/profile'],(beforeSave.reads['/profile']??0)+1);
  assert.equal(await page.locator('#nav-dash').count(),0);
  assert.ok(await noOverflow());await page.screenshot({path:`/tmp/rider-approval-waiting-${width}.png`});
  const readCounts=()=>page.evaluate(()=>window.__riderFixtureReadCounts);
@@ -85,7 +92,7 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  assert.equal(await page.getByRole('heading',{name:'Your rider details'}).count(),0);
  assert.ok(await noOverflow());
  assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
- console.log('PASS',width,'welcome, login, password visibility, signup validation, step 2 profile, skip to home, logout and returning sign-in to home; external=0, runtime=0');
+ console.log('PASS',width,'welcome, login, password visibility, signup validation, step 2 profile (one save, one recovery read), skip to home, logout and returning sign-in to home; external=0, runtime=0');
  await context.close();
 }
 await browser.close();

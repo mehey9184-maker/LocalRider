@@ -41,7 +41,7 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'),'2');
  await page.locator('#rider-full-name').fill('Example rider');
  await page.locator('#rider-phone').fill('0700000000');
- await page.locator('#rider-vehicle').selectOption('MTB');
+ await page.locator('#rider-vehicle').selectOption(width===390?'Walk':'MTB');
  await page.screenshot({path:`/tmp/rider-entry-profile-${width}.png`});
  await page.locator('header[data-rehearsal-controls] details summary').click();
  await page.getByRole('button',{name:'Lose next committed reply'}).click();

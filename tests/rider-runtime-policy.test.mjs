@@ -43,3 +43,10 @@ test('unknown distances never become zero or fabricated estimates',()=>{
   for(const value of [null,undefined,'',NaN,Infinity,-2]) assert.equal(formatRiderDistance(value),'Unavailable');
   assert.equal(formatRiderDistance(0),'0.0 km'); assert.equal(formatRiderDistance('1.23'),'1.2 km');
 });
+
+test('pairing invalidates only older shop reads and cannot clear its successor or unrelated orders',()=>{
+  const gate=createRiderReadGate(), shops=gate.begin('connections'), orders=gate.begin('orders');
+  gate.invalidate('connections');const next=gate.begin('connections');
+  assert.equal(gate.current(shops),false);assert.equal(gate.current(orders),true);
+  gate.end(shops);assert.equal(gate.current(next),true);assert.equal(gate.begin('connections'),null);
+});

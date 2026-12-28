@@ -8,7 +8,7 @@ import type { UserVehicle } from '../types';
 import { saveRiderProfile, type RiderAccessProfile } from '../services/riderAccessBackend';
 import courierPhoto from '../assets/rider-home-courier.webp';
 import {RiderLegalLink} from './GlobalLegalModal';
-import {riderRegistrationOpen,riderLegalRehearsal} from '../services/riderLegalRelease';
+import {riderRegistrationOpen,riderLegalRehearsal,riderWalkingPrepared} from '../services/riderLegalRelease';
 import { validateRiderEmail, validateRiderPassword, validateRiderName, validateRiderPhone, normalizeRiderPhone } from '../utils/riderEntryValidation';
 
 type EntryPage = 'welcome' | 'login' | 'signup';
@@ -262,7 +262,7 @@ export const ProfileCompletionView = ({user,onSaved}:{user:User;onSaved:(profile
         <div>
           <label htmlFor="rider-vehicle" className="text-sm font-semibold">Transport</label>
           <select id="rider-vehicle" value={vehicleType} onChange={e=>setVehicleType(e.target.value as UserVehicle)} required disabled={saving} className={fieldClass('')}>
-            <option value="Road">Road bike</option><option value="MTB">Mountain bike</option><option value="E-Bike">Electric bike</option><option value="Motor">Motorbike</option>
+            <option value="Road">Road bike</option><option value="MTB">Mountain bike</option><option value="E-Bike">Electric bike</option><option value="Motor">Motorbike</option>{riderWalkingPrepared&&<option value="Walk">Walking</option>}
           </select>
         </div>
         <div className="flex items-start gap-2 rounded-xl bg-rider-raised p-3 text-xs leading-relaxed text-rider-secondary"><ShieldCheck aria-hidden="true" className="mt-0.5 w-4 h-4 shrink-0 text-rider-action"/>Approval is required before accepting deliveries.</div>

@@ -1,0 +1,35 @@
+diff --git a/localeats-api/src/routes/riderOrders.ts b/localeats-api/src/routes/riderOrders.ts
+index 6cdf92a..e216cd8 100644
+--- a/localeats-api/src/routes/riderOrders.ts
++++ b/localeats-api/src/routes/riderOrders.ts
+@@ -399,19 +399,18 @@ const advanceAssignedDelivery = async (
+   target: "picked_up" | "delivering",
+ ) => {
+   assertLifecycleTransition(expected, target);
+-  const rider = await resolveRider(uid);
+-  const { data, error } = await supabaseAdmin
+-    .from("orders")
+-    .update({ delivery_status: target, updated_at: new Date().toISOString() })
+-    .eq("id", orderId)
+-    .eq("delivery_type", "delivery")
+-    .eq("rider_id", rider.id)
+-    .eq("delivery_status", expected)
+-    .select(ASSIGNED_RIDER_ORDER_COLUMNS)
+-    .maybeSingle();
++  // Check approval and assignment inside the same database transaction as the transition.
++  const { data, error } = await supabaseAdmin.rpc("advance_rider_delivery_order", {
++    p_order_id: orderId,
++    p_firebase_uid: uid,
++    p_expected_status: expected,
++    p_target_status: target,
++  });
++  if (error?.code === "42501") throw new OrderContractError(403, "RIDER_NOT_APPROVED", "Rider is not approved.");
+   if (error) throw new OrderContractError(503, "DATABASE_UNAVAILABLE", "Delivery state could not be saved.");
+-  if (!data) throw new OrderContractError(409, "INVALID_ORDER_TRANSITION", "Delivery state changed or rider is not assigned.");
+-  return data;
++  const order = Array.isArray(data) ? data[0] : data;
++  if (!order?.id) throw new OrderContractError(409, "INVALID_ORDER_TRANSITION", "Delivery state changed or rider is not assigned.");
++  return order;
+ };
+ 
+ for (const action of [

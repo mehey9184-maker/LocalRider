@@ -16,7 +16,7 @@ Firebase supplies the signed-in Rider identity and ID token. The browser sends t
 - `POST /api/v1/rider/profile` creates or updates only `full_name`, `phone`, and `vehicle_type`.
 - `PATCH /api/v1/rider/availability` changes `is_online` and must confirm the requested value.
 - `GET /api/v1/rider/connections` returns canonical merchant relationships.
-- `POST /api/v1/rider/connections/request` sends a six-character alphanumeric invitation code. Sending an invitation is not approval.
+- `POST /api/v1/rider/connections/request` sends a six-digit merchant invitation code. Sending an invitation is not approval.
 - Connection states are `pending`, `approved`, or `rejected`. A merchant must approve the Rider; the Rider cannot self-approve or self-disconnect during the pilot.
 - Available missions, mission claims, pickup, delivery start, and delivery completion remain authoritative through `src/services/riderDeliveryBackend.ts` and the LocalEats API.
 
@@ -37,3 +37,7 @@ The legacy visual dispatch simulator is restricted to Vite development builds. I
 The current candidate removes the active legacy location queue, direct rider notification/order Realtime listeners, legacy chat transport, automatic unscoped push-token registration, raw proof-photo upload and fake support/earnings/QR controls. Map location is **local device navigation only**, and is paused when hidden, offline as rider, or unapproved. Remote tracking, chat, background push, photo proof, refunds/payment/reward workflows remain unavailable until separate authorized API and database contracts exist. Existing external navigation is rider-initiated; public automatic route endpoint requests and eager tile downloads are removed. Cache tiles only on demand or deliberate offline-map download. Direct-line indicators are not road routes.
 
 The code passes only isolated rehearsals, not live delivery acceptance. API default-off delivery write gate is unchanged in Merchant/API. Canonical migration history is in the Merchant/API repository. See `supabase/drafts/localrider/README.md`; historical Rider SQL scripts are comment-only pointers, not deployment instructions. No hosted database changes.
+
+## 2026-12-29 — LR-03 / LR-04 review-only candidate
+
+See [connected review evidence](docs/rider-review/LR03-LR04-CONNECTED-READINESS.md). Walk is rehearsal-only until the coordinated Merchant/API and database contract is separately approved. Companion API patches and guarded SQL draft are not a release. Pickup-first and default-off delivery remain unchanged.

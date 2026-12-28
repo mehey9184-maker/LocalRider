@@ -8,6 +8,7 @@ export default defineConfig({
  define:{'import.meta.env.VITE_LOCALEATS_API_URL':JSON.stringify('https://localrider.invalid')},
  resolve:{alias:[
  {find:'../services/riderLegalRelease',replacement:resolve(fixture,'legal-release-fixture.ts')},
+ {find:'./services/riderLegalRelease',replacement:resolve(fixture,'legal-release-fixture.ts')},
  {find:'../services/rehearsalDeliveryProof',replacement:resolve(fixture,'delivery-proof-fixture.ts')},
  {find:'../services/orderChatProvider',replacement:resolve(fixture,'order-chat-fixture.ts')},
  {find:'@yudiel/react-qr-scanner',replacement:resolve(fixture,'shop-scanner-fixture.tsx')},

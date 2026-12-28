@@ -7,6 +7,7 @@ let stage='finding_rider';
 let assignedRider:string|null=null;
 let nextClaimRaces=false;
 let failNext=false;
+let failConnectionRead=false;
 let loseNextCommittedReply=false;
 let writes=true;
 const reads:Record<string,number>={};
@@ -20,6 +21,8 @@ export const status=()=>stage;
 export function prepareDemo(verification:'pending'|'suspended'|'rejected'='pending'){stage='finding_rider';assignedRider=null;nextClaimRaces=false;loseNextCommittedReply=false;profile={id:'demo-rider',full_name:'Example rider',phone:'0700000000',vehicle_type:'Road',verification_status:verification,is_online:false,status:'offline'}; signedIn();}
 export function approveDemo(){if(profile)profile={...profile,verification_status:'approved'};}
 export function approveShop(){if(connection)connection={...connection,status:'approved'};}
+export function revokeShop(){if(connection)connection={...connection,status:'rejected'};}
+export function failShopReadOnce(){failConnectionRead=true;}
 export function failOnce(){failNext=true;}
 export function loseCommittedReplyOnce(){loseNextCommittedReply=true;}
 function committedReply(){
@@ -48,7 +51,10 @@ export async function fixtureFetch(input: RequestInfo|URL,init?:RequestInit) {
     return profile?reply({success:true,profile}):error('PROFILE_NOT_FOUND','Complete rider profile',404);
   }
   if(!profile)return error('PROFILE_NOT_FOUND','Complete rider profile',404);
-  if(path==='/connections')return reply({success:true,connections:connection?[connection]:[]});
+  if(path==='/connections'){
+    if(failConnectionRead){failConnectionRead=false;return error('UNAVAILABLE','Demo connection read failed',503);}
+    return reply({success:true,connections:connection?[connection]:[]});
+  }
   if(path==='/connections/request'&&method==='POST'){
     if(data.connection_code!=='001234')return error('INVALID_CONNECTION_CODE','Demo code is 001234',422);
     if(!connection||connection.status==='rejected')connection={id:'demo-connection',status:'pending',created_at:now,shop:{id:'demo-shop',name:'Example kitchen'}};

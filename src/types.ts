@@ -1,4 +1,4 @@
-export type UserVehicle = 'Road' | 'MTB' | 'E-Bike' | 'Motor';
+export type UserVehicle = 'Road' | 'MTB' | 'E-Bike' | 'Motor' | 'Walk';
 export type RiderVerificationStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 
 export interface RiderProfile {

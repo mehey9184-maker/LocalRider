@@ -89,6 +89,27 @@ for(const width of (process.env.RIDER_WIDTHS||'320,390,1440').split(',').map(Num
  await page.locator('header details summary').click();
  await click('Approve demo shop');
  await page.locator('header details summary').click();
+ if(width===390){
+  await page.getByRole('button',{name:'identity',exact:true}).click();
+  const refreshShops=page.getByRole('button',{name:'Refresh shop connections'});
+  await refreshShops.click();await page.getByText('Approved / Connected',{exact:true}).waitFor();
+  await page.locator('header details summary').click();await click('Fail next shop read');
+  await page.locator('header details summary').click();await refreshShops.click();
+  await page.getByText('Shop connection status is unconfirmed. Refresh when online.',{exact:true}).waitFor();
+  assert.equal(await page.getByText('Approved / Connected',{exact:true}).count(),0);
+  await page.locator('header details summary').click();await click('Revoke demo shop');
+  await page.locator('header details summary').click();await refreshShops.click();
+  await page.getByText('Rejected / Revoked',{exact:true}).waitFor();
+  await page.locator('header details summary').click();await click('Approve demo shop');
+  await page.locator('header details summary').click();await refreshShops.click();
+  await page.getByText('Approved / Connected',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Link Preferred Shop',exact:true}).click();
+  await page.getByLabel('Six-digit pairing code').fill('001234');
+  await page.getByRole('button',{name:'Request',exact:true}).click();
+  await page.getByText('Already connected.',{exact:true}).waitFor();
+  assert.equal(await countWrites(),pairBefore+2);
+  console.log('390px: failed shop read hides stale approval; revocation/refetch and approved re-pair verified');
+ }
  await page.locator('#nav-dash').click();
  // The actual availability button confirms the state via the real adapter and in-memory server.
  await page.locator('#dash-online-btn').click();

@@ -57,6 +57,7 @@ import {
   Activity,
   Plus,
   Rocket,
+  Footprints,
   X,
   HelpCircle,
   Check,
@@ -117,6 +118,7 @@ import { RiderInteractiveTour } from './components/RiderInteractiveTour';
 import { OrderChatModal } from './components/OrderChatModal';
 import { audioSynth } from './lib/audioSynth';
 import { AuthView, ProfileCompletionView } from './components/RiderEntry';
+import { riderWalkingPrepared } from './services/riderLegalRelease';
 
 import {
   claimDeliveryMission,
@@ -236,6 +238,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
     if (vehicleType === 'Road' || vehicleType === 'MTB' || vehicleType === 'E-Bike') travelMode = 'bicycling';
     // Google maps universal link handles two-wheeler mostly as driving or two-wheeler if available
     if (vehicleType === 'Motor') travelMode = 'two-wheeler';
+    if (vehicleType === 'Walk') travelMode = 'walking';
     
     return `https://www.google.com/maps/dir/?api=1&origin=${originLat},${originLng}&destination=${destLat},${destLng}&travelmode=${travelMode}`;
   };
@@ -473,6 +476,8 @@ const ProfileView = React.memo(({
   connections,
   workingArea,
   onSaveWorkingArea,
+  connectionsConfirmed,
+  onRefreshConnections,
   onUpdateVehicle, 
   onLogout, 
   onPair, 
@@ -489,6 +494,8 @@ const ProfileView = React.memo(({
   workingArea:string,
   onSaveWorkingArea:(area:string)=>void,
   connections: ShopConnection[],
+  connectionsConfirmed: boolean,
+  onRefreshConnections: () => void,
   onUpdateVehicle: (v: UserVehicle) => void,
   onLogout: () => void,
   onPair: (code?: string) => void,
@@ -661,7 +668,7 @@ const ProfileView = React.memo(({
            </div>
            
            <div className="grid grid-cols-2 gap-2">
-              {(['Road', 'MTB', 'E-Bike', 'Motor'] as UserVehicle[]).map(v => (
+              {((riderWalkingPrepared ? ['Road', 'MTB', 'E-Bike', 'Motor', 'Walk'] : ['Road', 'MTB', 'E-Bike', 'Motor']) as UserVehicle[]).map(v => (
                 <button
                   key={v}
                   onClick={() => onUpdateVehicle(v)}
@@ -676,7 +683,8 @@ const ProfileView = React.memo(({
                    {v === 'E-Bike' && <Zap size={12} />}
                    {v === 'Road' && <Bike size={12} />}
                    {v === 'MTB' && <Bike size={12} />}
-                   {v}
+                   {v === 'Walk' && <Footprints size={12} />}
+                   {v === 'Walk' ? 'Walking' : v}
                 </button>
               ))}
            </div>
@@ -756,7 +764,10 @@ const ProfileView = React.memo(({
           </button>
         </div>
         
-        {connections.length === 0 ? (
+        <button type="button" onClick={onRefreshConnections} className="text-xs text-rider-action font-semibold underline underline-offset-4">Refresh shop connections</button>
+        {!connectionsConfirmed ? (
+          <p role="status" className="text-sm text-rider-secondary">Shop connection status is unconfirmed. Refresh when online.</p>
+        ) : connections.length === 0 ? (
           <BentoCard className="p-8 border-dashed border-rider-outline bg-transparent text-center">
             <Link2 className="w-8 h-8 mx-auto mb-3 text-zinc-650" />
             <p className="text-[10px] font-bold uppercase tracking-widest text-rider-muted mb-4">No preferred shop connection</p>
@@ -1536,6 +1547,7 @@ export function App() {
   const [showRiderTour, setShowRiderTour] = useState(false);
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [connections, setConnections] = useState<ShopConnection[]>([]);
+  const [connectionsConfirmed,setConnectionsConfirmed]=useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<AppView>(() => {
@@ -1893,6 +1905,7 @@ export function App() {
     };
     const handleOffline = () => {
       setIsOffline(true);
+      setConnectionsConfirmed(false);
       setAvailabilityConfirmed(false);
       setOfferReadState('idle');setActiveReadState('unavailable');setHistoryReadState('unavailable');
       readGate.current.reset();
@@ -1937,6 +1950,7 @@ export function App() {
       setAvailabilityConfirmed(true);
       if (serverProfile.verification_status !== 'approved') {
         deliveryEpoch.current++;
+        readGate.current.invalidate('connections');setConnectionsConfirmed(false);
         setConnections([]);setAvailableOrders([]);setActiveOrders([]);setHistory([]);
         setOfferReadState('idle');setActiveReadState('idle');setHistoryReadState('idle');pendingClaimFeedback.current=null;
       }
@@ -1988,7 +2002,7 @@ export function App() {
     try {
       const connectionData = await getRiderConnections();
       if (!gate.current(ticket) || profileRef.current?.verification_status !== 'approved') return;
-      setConnections(connectionData as ShopConnection[]);
+      setConnections(connectionData as ShopConnection[]);setConnectionsConfirmed(true);
 
       if (!riderIsOnline || riderVerification !== 'approved') {
         setOfferReadState('idle');
@@ -2015,7 +2029,7 @@ export function App() {
       setAvailableOrders(confirmedOrders);
 
     } catch (error) {
-      if (gate.current(ticket)) { setOfferReadState('unavailable'); setAvailableOrders([]); console.warn('Rider connection refresh failed:', getErrorMessage(error)); }
+      if (gate.current(ticket)) { setConnectionsConfirmed(false);setOfferReadState('unavailable'); setAvailableOrders([]); console.warn('Rider connection refresh failed:', getErrorMessage(error)); }
     } finally {
       gate.end(ticket);
     }
@@ -2223,7 +2237,7 @@ export function App() {
           setOfferReadState('idle');setActiveReadState('idle');setHistoryReadState('idle');
           setProfileMissing(false);
           setProfileLoadError(null);
-          setConnections([]);
+          setConnections([]);setConnectionsConfirmed(false);
           setAvailableOrders([]);
           setActiveOrders([]);
           setHistory([]);setDeliveryReceipt(null);pendingClaimFeedback.current=null;
@@ -2249,7 +2263,7 @@ export function App() {
         setOfferReadState('idle');
         setProfileMissing(false);
         setProfileLoadError(null);
-        setConnections([]);
+        setConnections([]);setConnectionsConfirmed(false);
         setAvailableOrders([]);
         setActiveOrders([]);
         setHistory([]);setDeliveryReceipt(null);pendingClaimFeedback.current=null;setActiveReadState('idle');setHistoryReadState('idle');
@@ -2384,13 +2398,8 @@ export function App() {
       setActiveOrders(prev => prev.filter(order => order.id !== orderId));
       setHistory(prev => [ledgerOrderForView(confirmedOrder as unknown as Record<string,unknown>) as unknown as DeliveryOrder, ...prev.filter(order => order.id !== orderId)]);
       setDeliveryReceipt({orderId:confirmedOrder.id,uid:user.id});
-      const earnings = 'earnings_awarded' in (result.data ?? {})
-        ? Number((result.data as { earnings_awarded?: number }).earnings_awarded ?? 0)
-        : 0;
-      toast.success(
-        earnings > 0 ? `Delivery completed. R${earnings.toFixed(2)} credited by the server.` : 'Delivery completed.',
-        { id: toastId },
-      );
+      // The delivery confirmation response is not a payout or earnings receipt.
+      toast.success('Delivery completed.', { id: toastId });
     } else {
       setActiveOrders(prev => prev.map(order => order.id === orderId ? confirmedOrder : order));
       toast.success(status === 'picked_up' ? 'Pickup confirmed by the server.' : 'Delivery started and was confirmed by the server.', { id: toastId });
@@ -2447,7 +2456,7 @@ export function App() {
   }, [profile, activeOrders, availabilityConfirmed, confirmOnlineToggle]);
 
   const updateVehicle = async (type: UserVehicle) => {
-    if (!profile || !user) return;
+    if (!profile || !user || (type === 'Walk' && !riderWalkingPrepared)) return;
     const generation = readGate.current.generation();
     try {
       const confirmed = await saveRiderProfile({
@@ -2520,26 +2529,36 @@ export function App() {
     const cleanCode = normalizeRiderPairingCode(code);
     if (!cleanCode) throw new RiderAccessError('Enter the 6-digit code from the merchant.',422,'INVALID_CONNECTION_CODE');
     addBootLog(`HANDSHAKE_INIT: CODE_${cleanCode}`);
-    const requested = await requestRiderConnection(cleanCode);
-    if (!currentSession(user.id, generation)) return;
+    // The old shop snapshot cannot outrank the result of a pairing mutation.
+    readGate.current.invalidate('connections');
+    setConnectionsConfirmed(false);setOfferReadState('unavailable');setAvailableOrders([]);
+    let requested;
+    try {
+      requested = await requestRiderConnection(cleanCode);
+    } catch (error) {
+      if (currentSession(user.id, generation) && profileRef.current?.verification_status === 'approved') {
+        readGate.current.invalidate('connections');
+        void fetchConnectionsAndOrders(); // reconcile once; never repeat the request
+      }
+      throw error;
+    }
+    if (!currentSession(user.id, generation) || profileRef.current?.verification_status !== 'approved') return;
+    readGate.current.invalidate('connections');
+    setConnectionsConfirmed(false);
     setConnections(current => [
       requested as ShopConnection,
       ...current.filter(connection => String(connection.id) !== String(requested.id) && String(connection.shop?.id) !== String(requested.shop.id)),
     ]);
     if (navigator.vibrate) navigator.vibrate([50, 100, 50]);
-    toast.success(requested.status === 'approved' ? 'Already connected.' : requested.status === 'rejected' ? 'Connection not approved.' : 'Pairing request sent.', {
+    const options = {
       description: requested.status === 'approved'
         ? `Approved connection to ${requested.shop.name || 'the shop'}.`
         : requested.status === 'rejected' ? 'The merchant has not approved this connection.' : `Waiting for ${requested.shop.name || 'the merchant'} to approve your request.`,
-      style: { background: '#050505', color: '#10b981', border: '1px solid #10b981' }
-    });
+    };
+    if (requested.status === 'rejected') toast.error('Connection not approved.', options);
+    else toast.success(requested.status === 'approved' ? 'Already connected.' : 'Pairing request sent.', options);
     setView('hub');
-    try {
-      const refreshed = await getRiderConnections();
-      if (currentSession(user.id, generation)) setConnections(refreshed as ShopConnection[]);
-    } catch {
-      if (currentSession(user.id, generation)) toast.error('Request confirmed, but shop connections could not be refreshed.');
-    }
+    await fetchConnectionsAndOrders();
 
   };
 
@@ -2904,6 +2923,8 @@ export function App() {
                 <ProfileView key={profile.id}
                   profile={profile} 
                   connections={connections}
+                  connectionsConfirmed={connectionsConfirmed&&!isOffline&&availabilityConfirmed}
+                  onRefreshConnections={()=>void fetchConnectionsAndOrders()}
                   workingArea={workingArea} onSaveWorkingArea={area=>{localStorage.setItem(`localeats_work_area_${profile.id}`,area);setWorkingAreaSelection({profileId:profile.id,area});}}
                   onUpdateVehicle={updateVehicle} 
                   onLogout={async () => {
@@ -2934,7 +2955,7 @@ export function App() {
             )}
             {view === 'pair' && (
               <PairingView 
-                connections={connections}
+                connections={connectionsConfirmed&&!isOffline&&availabilityConfirmed?connections:[]}
                 onBack={() => setView('hub')} 
                 onComplete={handlePair} 
               />

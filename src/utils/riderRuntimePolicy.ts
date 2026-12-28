@@ -15,6 +15,7 @@ export function createRiderReadGate() {
     end(token: ReadToken) {
       if (pending.get(token.scope) === token) pending.delete(token.scope);
     },
+    invalidate(scope: string) { pending.delete(scope); },
     reset() {
       generation++;
       pending.clear();

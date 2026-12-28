@@ -154,3 +154,7 @@ Primary documentation reviewed:
 [Supabase Data API grants and RLS](https://supabase.com/docs/guides/api/securing-your-api),
 [Row Level Security](https://supabase.com/docs/guides/database/postgres/row-level-security),
 [Data API exposure change](https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically).
+
+## LR-03 / LR-04 delivery-scope draft (29 December 2026)
+
+`02_delivery_scope_REVIEW_ONLY.sql` is a guarded, disposable review of archived claim/completion and a proposed atomic advance RPC. It is not a migration and must not be run against hosted databases. See [connected review evidence](../../../docs/rider-review/LR03-LR04-CONNECTED-READINESS.md) and the paired Merchant/API review patches.

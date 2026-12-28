@@ -1,0 +1,49 @@
+diff --git a/localeats-api/src/routes/riderAccess.ts b/localeats-api/src/routes/riderAccess.ts
+index 43029ef..5f1c8cf 100644
+--- a/localeats-api/src/routes/riderAccess.ts
++++ b/localeats-api/src/routes/riderAccess.ts
+@@ -8,7 +8,7 @@ import {
+ 
+ type Row = Record<string, unknown>;
+ 
+-export const RIDER_VEHICLE_TYPES = ["Road", "MTB", "E-Bike", "Motor"] as const;
++export const RIDER_VEHICLE_TYPES = ["Road", "MTB", "E-Bike", "Motor", "Walk"] as const;
+ export type RiderVehicleType = (typeof RIDER_VEHICLE_TYPES)[number];
+ 
+ const PROFILE_FIELDS = [
+diff --git a/localeats-api/src/routes/riderOrders.ts b/localeats-api/src/routes/riderOrders.ts
+index de99c3a..6cdf92a 100644
+--- a/localeats-api/src/routes/riderOrders.ts
++++ b/localeats-api/src/routes/riderOrders.ts
+@@ -248,6 +248,7 @@ const handleMine: RequestHandler = async (request, res): Promise<void> => {
+     let query = supabaseAdmin
+       .from("orders")
+       .select(ASSIGNED_RIDER_ORDER_COLUMNS)
++      .eq("delivery_type", "delivery")
+       .eq("rider_id", rider.id)
+       .order("updated_at", { ascending: false });
+ 
+@@ -278,6 +279,7 @@ const handleAssignedById: RequestHandler = async (request, res): Promise<void> =
+     const { data, error } = await supabaseAdmin
+       .from("orders")
+       .select(ASSIGNED_RIDER_ORDER_COLUMNS)
++      .eq("delivery_type", "delivery")
+       .eq("id", orderId)
+       .eq("rider_id", rider.id)
+       .maybeSingle();
+@@ -321,6 +323,7 @@ const handleAvailable: RequestHandler = async (request, res): Promise<void> => {
+     const { data: orders, error: orderError } = await supabaseAdmin
+       .from("orders")
+       .select(AVAILABLE_RIDER_ORDER_COLUMNS)
++      .eq("delivery_type", "delivery")
+       .in("shop_id", shopIds)
+       .eq("delivery_status", "finding_rider")
+       .is("rider_id", null)
+@@ -401,6 +404,7 @@ const advanceAssignedDelivery = async (
+     .from("orders")
+     .update({ delivery_status: target, updated_at: new Date().toISOString() })
+     .eq("id", orderId)
++    .eq("delivery_type", "delivery")
+     .eq("rider_id", rider.id)
+     .eq("delivery_status", expected)
+     .select(ASSIGNED_RIDER_ORDER_COLUMNS)

@@ -287,10 +287,19 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
   return (
     <div className="absolute inset-0 flex flex-col pointer-events-none w-full h-full" data-active-map-workspace>
       <DeliveryPinModal key={pinModalOpen ? pinModalOrderId ?? "open" : "closed"}
+        pickup={import.meta.env.MODE==='localride' && !isPickedUp}
         isOpen={pinModalOpen}
         onClose={() => setPinModalOpen(false)}
         onSubmit={async (proof) => {
           if(!pinModalOrderId)return {kind:'unconfirmed'};
+          if(import.meta.env.MODE==='localride'&&!isPickedUp){
+            let kind:DeliveryProofFailure='unconfirmed';
+            const done=await onUpdateStatus(pinModalOrderId,'picked_up',proof,failure=>{kind=failure;});
+            if(!done)return {kind};
+            setPinModalOpen(false);
+            audioSynth.playArrivedDestination();
+            return {kind:'confirmed'};
+          }
           const outcome=await handleCompleteDelivery(pinModalOrderId,proof);
           if(outcome.kind==='confirmed')setPinModalOpen(false);
           return outcome;
@@ -336,7 +345,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
       {!sheetOpen && <button id="active-delivery-dock" type="button" aria-expanded={false} aria-controls="active-delivery-sheet" onClick={toggleSheet}
         className="absolute left-1/2 -translate-x-1/2 bottom-[max(3rem,calc(env(safe-area-inset-bottom)+2rem))] z-[80] pointer-events-auto min-h-12 max-w-[calc(100%_-_1.5rem)] rounded-full border border-amber-500/60 bg-rider-surface/95 px-4 py-2.5 flex items-center gap-2 text-sm font-semibold text-white shadow-xl">
         <span className="active-order-pulse shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex flex-col items-start leading-tight"><span className="whitespace-nowrap">{displayOrders.length === 1 ? 'Active order' : `${displayOrders.length} active orders`}</span><span className="text-[11px] text-rider-secondary">{isPickedUp?'Drop-off':'Pickup'} · #{currentOrder.id.slice(-4).toUpperCase()}</span></span>
+        <span className="min-w-0 flex flex-col items-start leading-tight"><span className="whitespace-nowrap">{displayOrders.length === 1 ? 'Active order' : `${displayOrders.length} active orders`}</span><span className="text-[11px] text-rider-secondary">{isPickedUp?'Drop-off':'Pickup'} · #{(import.meta.env.MODE==='localride'?currentOrder.reference:undefined)??currentOrder.id.slice(-4).toUpperCase()}</span></span>
         <ChevronUp size={18} className="text-amber-400" aria-hidden="true"/>
       </button>}
 
@@ -364,6 +373,7 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
             <h2 className="text-lg font-semibold text-white break-words">{isPickedUp?'Deliver to customer':currentOrder.restaurant_name || 'Merchant'}</h2>
             <p className="text-sm text-rider-secondary">{currentOrder.delivery_status==='rider_assigned'?'Assigned by LocalEats':currentOrder.delivery_status==='picked_up'?'Pickup confirmed':'Delivery in progress'}</p>
           </div>
+          {import.meta.env.MODE==='localride'&&<p className="text-sm text-white break-words">{currentOrder.company} · {isPickedUp?currentOrder.address:currentOrder.pickup}</p>}
           {readState!=='ready'&&<div role="status" className="p-3 rounded-xl bg-rider-warning-bg text-rider-warning text-sm">Connection or delivery status is not verified. <button type="button" className="min-h-11 underline font-semibold" onClick={()=>void onRefresh()}>Refresh delivery</button></div>}
           <DeliveryProgressSteps status={currentOrder.delivery_status} stale={readState!=='ready'}/>
           <button type="button" onClick={()=>setChatOpen(true)} aria-label="Order chat" className="min-h-11 rounded-2xl bg-rider-raised border border-rider-outline px-3 flex items-center gap-2 text-sm font-semibold"><MessageSquare size={20} className="text-rider-action" aria-hidden="true"/> <span className="flex-1 text-left">Chat</span><span className="text-xs text-rider-secondary">3 participants</span><ChevronRight size={17} aria-hidden="true"/></button>
@@ -399,6 +409,9 @@ const ActiveMissionView = React.memo(({ orders, onUpdateStatus, onShowTracking, 
                     return true;
                   });
                 }else if(!isPickedUp&&arrivedAtMerchant[orderId]){
+                  if(import.meta.env.MODE==='localride'){
+                    setPinModalOrderId(orderId);setPinModalOpen(true);return;
+                  }
                   await protectedAction(orderId,'Confirming pickup…','Pickup confirmed',async()=>{
                     if('vibrate' in navigator)navigator.vibrate([100,50,100]);
                     const confirmed=await onUpdateStatus(orderId,'picked_up');
@@ -1846,7 +1859,7 @@ export function App() {
   }, [activeOrders]);
 
   const [history, setHistory] = useState<DeliveryOrder[]>([]);
-  const [deliveryReceipt,setDeliveryReceipt]=useState<{orderId:string;uid:string}|null>(null);
+  const [deliveryReceipt,setDeliveryReceipt]=useState<{orderId:string;uid:string;reference?:string}|null>(null);
   const [activeReadState,setActiveReadState]=useState<'idle'|'ready'|'unavailable'>('idle');
   const [historyReadState,setHistoryReadState]=useState<'idle'|'ready'|'unavailable'>('idle');
   const claimPending=useRef(false);
@@ -2353,7 +2366,7 @@ export function App() {
     const toastId = toast.loading('Confirming delivery state with LocalEats…');
     let result;
     if (status === 'picked_up') {
-      result = await markOrderPickedUp({ order_id: orderId });
+      result = await markOrderPickedUp({ order_id: orderId, pickup_pin: deliveryProof });
     } else if (status === 'delivering') {
       result = await markOrderDelivering({ order_id: orderId });
     } else if (status === 'delivered') {
@@ -2370,9 +2383,9 @@ export function App() {
     if (!currentSession(user.id, mutationGeneration)) { toast.dismiss(toastId); return false; }
     const confirmedOrder = result.data?.order ? riderOrderForView(result.data.order) as unknown as DeliveryOrder : undefined;
     if (!result.success || !confirmedOrder?.id) {
-      if(!(status==='delivered'&&result.error?.code==='INVALID_DELIVERY_CONFIRMATION'))setActiveReadState('unavailable');
+      if(!((status==='delivered'||onProofFailure)&&result.error?.code==='INVALID_DELIVERY_CONFIRMATION'))setActiveReadState('unavailable');
       if(mustClearRiderReads(result.error?.code)){setActiveOrders([]);setHistory([]);setHistoryReadState('unavailable');}
-      if(status==='delivered'&&onProofFailure){onProofFailure(proofFailureFromCode(result.error?.code));toast.dismiss(toastId);}
+      if(onProofFailure){onProofFailure(proofFailureFromCode(result.error?.code));toast.dismiss(toastId);}
       else toast.error(result.error?.message || 'The server did not confirm this delivery change.', { id: toastId });
       return false;
     }
@@ -2380,7 +2393,7 @@ export function App() {
     if (status === 'delivered') {
       setActiveOrders(prev => prev.filter(order => order.id !== orderId));
       setHistory(prev => [ledgerOrderForView(confirmedOrder as unknown as Record<string,unknown>) as unknown as DeliveryOrder, ...prev.filter(order => order.id !== orderId)]);
-      setDeliveryReceipt({orderId:confirmedOrder.id,uid:user.id});
+      setDeliveryReceipt({orderId:confirmedOrder.id,uid:user.id,reference:confirmedOrder.reference});
       const earnings = 'earnings_awarded' in (result.data ?? {})
         ? Number((result.data as { earnings_awarded?: number }).earnings_awarded ?? 0)
         : 0;
@@ -2592,7 +2605,7 @@ export function App() {
       "min-h-[100dvh] flex flex-col bg-rider-canvas text-rider-content font-body selection:bg-rider-action selection:text-black relative transition-all duration-[600ms] ease-in-out"
     )}>
       <Toaster position="top-center" theme="dark" richColors />
-      {deliveryReceipt&&deliveryReceipt.uid===user.id&&<DeliverySuccessReceipt orderId={deliveryReceipt.orderId} onVisible={handleDeliveryReceiptVisible} onDone={()=>{setDeliveryReceipt(null);setView(activeOrders.length>0?'move':'log');}}/>}
+      {deliveryReceipt&&deliveryReceipt.uid===user.id&&<DeliverySuccessReceipt reference={deliveryReceipt.reference} orderId={deliveryReceipt.orderId} onVisible={handleDeliveryReceiptVisible} onDone={()=>{setDeliveryReceipt(null);setView(activeOrders.length>0?'move':'log');}}/>}
 
 
 

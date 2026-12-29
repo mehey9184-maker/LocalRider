@@ -62,7 +62,9 @@ export async function requestRiderPayload(
   try {
     const token = await user.getIdToken();
     assertSession();
-    response = await dependencies.fetcher(`${apiUrl}/api/v1/rider${request.path}`, {
+    // Browser fetch must not receive the dependency object as its receiver.
+    const {fetcher}=dependencies;
+    response = await fetcher(`${apiUrl}/api/v1/rider${request.path}`, {
       method: request.method,
       credentials: 'omit',
       cache: 'no-store',

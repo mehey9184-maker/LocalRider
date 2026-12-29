@@ -23,6 +23,7 @@ export interface ClaimMissionParams {
 }
 
 export interface MarkPickedUpParams {
+  pickup_pin?: string;
   order_id: string;
   rider_id?: string;
 }
@@ -78,6 +79,11 @@ const callRiderOrderApi = async (
     const order = validateRiderOrder(payload.order, orderId, [confirmedStatus[action]]);
     return { success: true, data: order };
   } catch (error) {
+    // A lost reply is ambiguous. Read the same owned trip once, never replay a write.
+    if(import.meta.env.MODE==='localride' && error instanceof RiderApiError && error.code==='UNAVAILABLE'){
+      const check=await fetchRiderDelivery(orderId);
+      if(check.success && check.data?.delivery_status===confirmedStatus[action])return check;
+    }
     return reportApiError(error);
   }
 };
@@ -130,7 +136,8 @@ export const claimDeliveryMission = async (
 export const markOrderPickedUp = async (
   params: MarkPickedUpParams,
 ): Promise<BackendResponse<{ order_id: string; delivery_status: string; order: Record<string, unknown> }>> => {
-  const result = await callRiderOrderApi(params.order_id, "picked-up");
+  const result = await callRiderOrderApi(params.order_id, "picked-up",
+    params.pickup_pin ? {pickup_pin:params.pickup_pin} : undefined);
   if (!result.success || !result.data) return result as BackendResponse<never>;
   return {
     success: true,

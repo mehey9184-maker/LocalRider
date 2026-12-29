@@ -1,4 +1,4 @@
-export type UserVehicle = 'Road' | 'MTB' | 'E-Bike' | 'Motor';
+export type UserVehicle = 'Road' | 'MTB' | 'E-Bike' | 'Motor' | 'Van';
 export type RiderVerificationStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 
 export interface RiderProfile {
@@ -35,6 +35,9 @@ export interface ShopConnection {
 export type DeliveryStatus = 'finding_rider' | 'rider_assigned' | 'picked_up' | 'delivering' | 'delivered' | 'cancelled' | 'none';
 
 export interface DeliveryOrder {
+  reference?: string;
+  pickup?: string;
+  company?: string;
   id: string;
   product_name: string;
   total_price: number;

@@ -47,7 +47,7 @@ export class RiderAccessError extends Error {
 }
 
 const isVehicle = (value: unknown): value is UserVehicle =>
-  value === 'Road' || value === 'MTB' || value === 'E-Bike' || value === 'Motor';
+  value === 'Road' || value === 'MTB' || value === 'E-Bike' || value === 'Motor' || (import.meta.env.MODE === 'localride' && value === 'Van');
 
 const isConnectionStatus = (value: unknown): value is RiderConnectionStatus =>
   value === 'pending' || value === 'approved' || value === 'rejected';

@@ -74,7 +74,7 @@ export function RiderOffers({orders,connections,isOnline,offerReadState,activeCo
     const route=readRiderRouteQuote(order.route_quote,now), compact=collapsed.includes(order.id), detailId='offer-details-'+order.id;
     return <motion.article layout={!reduced} key={order.id} className="rounded-[1.75rem] bg-rider-surface border border-rider-outline border-l-4 border-l-rider-action p-4 space-y-3 shadow-lg" data-offer={order.id} data-collapsed={compact}>
     <div className="flex justify-between gap-3 items-start">
-     <div className="min-w-0"><StatusBadge status={order.delivery_status}/><h3 className="text-lg font-headline font-bold mt-2 break-words leading-tight">{merchantNameForOrder(order,connections)}</h3><p className="text-xs mt-1 text-rider-secondary">{riderOrderReference(order.id)} · {order.city||'Area not supplied'}</p></div>
+     <div className="min-w-0"><StatusBadge status={order.delivery_status}/><h3 className="text-lg font-headline font-bold mt-2 break-words leading-tight">{merchantNameForOrder(order,connections)}</h3><p className="text-xs mt-1 text-rider-secondary">{(import.meta.env.MODE==='localride'?order.reference:undefined)??riderOrderReference(order.id)} · {order.city||'Area not supplied'}</p></div>
      <div className="shrink-0 text-right"><p className="text-xs text-rider-secondary">Delivery fee</p><p className="text-2xl font-bold tabular-nums text-rider-action">{feeLabel(order.delivery_fee)}</p><p className="text-[10px] text-rider-secondary">Not a payout receipt</p></div>
     </div>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-rider-secondary">

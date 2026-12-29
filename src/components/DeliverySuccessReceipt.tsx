@@ -5,7 +5,7 @@ import {riderOrderReference} from '../utils/riderOperations';
 import {DeliveryProgressSteps} from './DeliveryProgressSteps';
 import {ConfirmationTick} from './ConfirmationTick';
 
-export function DeliverySuccessReceipt({orderId,onDone,onVisible}:{orderId:string;onDone:()=>void;onVisible:(id:string)=>void}){
+export function DeliverySuccessReceipt({orderId,onDone,onVisible,reference}:{reference?:string;orderId:string;onDone:()=>void;onVisible:(id:string)=>void}){
  const ref=useRef<HTMLDialogElement>(null);
  const reduced=useReducedMotion();
  useEffect(()=>{
@@ -25,7 +25,7 @@ export function DeliverySuccessReceipt({orderId,onDone,onVisible}:{orderId:strin
      <p className="text-sm text-rider-secondary max-w-xs leading-relaxed">The customer’s order proof was accepted by LocalEats.</p>
     </div>
     <div className="w-full max-w-sm text-left bg-rider-surface border border-rider-outline rounded-2xl p-4">
-     <div className="flex items-center justify-between gap-3"><p className="text-sm text-rider-secondary">Order reference</p><p className="font-bold tabular-nums">{riderOrderReference(orderId)}</p></div>
+     <div className="flex items-center justify-between gap-3"><p className="text-sm text-rider-secondary">Order reference</p><p className="font-bold tabular-nums">{(import.meta.env.MODE==='localride'?reference:undefined)??riderOrderReference(orderId)}</p></div>
      <div className="mt-3 flex items-center gap-2 text-sm font-semibold text-rider-positive"><Check size={18} aria-hidden="true"/> Delivered</div>
     </div>
     <div className="w-full max-w-sm"><DeliveryProgressSteps status="delivered"/></div>
